@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, BookOpen, Check, CheckCircle2, Eye, FileText, Inbox,
-  Plus, RefreshCw, Search, Sparkles, Tag, Upload, X,
+  AlertTriangle, BookOpen, Check, CheckCircle2, Eye, FileText, GitCompare, Inbox,
+  Pencil, Plus, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, Upload, X,
 } from 'lucide-react';
+import DocumentActionMenu, { type ReviewStatus, STATUS_CONFIG } from './DocumentActionMenu';
+import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import PenggunaShell, { PenggunaBackButton } from './PenggunaShell';
 import LoadingOrb from './LoadingOrb';
+import DocxViewer from './DocxViewer';
 import ContractUploadModal from './ContractUploadModal';
 import InternalRefUploadModal from './InternalRefUploadModal';
 import { type ComplianceSummary, type ComplianceResult } from './ComplianceResultsViewer';
 import { useContractUpload } from '../hooks/useContractUpload';
-import { useStrings, fill, msg, type Msg } from '../i18n';
+import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
+import { recordWorkspaceAccess } from '../services/recentWorkspaces';
 import { apiErrorMsg } from '../apiErrors';
 import './PenggunaNotebook.css';
 
@@ -43,6 +48,7 @@ interface NotebookDetail {
       back-link target. Absent on rows persisted before the column. */
   notebook_id?: string | null;
   created_at: string;
+  review_status?: ReviewStatus;
   results: { summary?: ComplianceSummary | null; results?: ComplianceResult[] | null } | null;
 }
 
@@ -52,6 +58,7 @@ interface NotebookDocItem {
   filename: string;
   company_name: string | null;
   created_at: string;
+  review_status?: ReviewStatus;
 }
 
 interface RepoRow {
@@ -85,8 +92,242 @@ export default function PenggunaNotebook() {
   const location = useLocation();
   const navigate = useNavigate();
   const { formatDate, formatNumber } = useDateFormatters();
-  const { subscribe } = useContractUpload();
+  const { subscribe, notify } = useContractUpload();
   const reportId = location.pathname.match(/^\/contracts\/([^/]+)/)?.[1] ?? '';
+
+  const [renameTarget, setRenameTarget] = useState<NotebookDocItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NotebookDocItem | null>(null);
+
+  const handleRename = async (newName: string) => {
+    if (!renameTarget) return;
+    try {
+      const res = await api.put(`/api/compliance-history/${renameTarget.id}`, { filename: newName });
+      const cleanName = res.data.filename || newName;
+      setDocs((prev) => prev.map((d) => (d.id === renameTarget.id ? { ...d, filename: cleanName } : d)));
+      if (detail && detail.id === renameTarget.id) {
+        setDetail((prev) => (prev ? { ...prev, filename: cleanName } : null));
+      }
+      notify('success', { key: 'nbRenameToast', params: { filename: cleanName } }, 6000);
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'nbRenameErr'));
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await api.delete(`/api/compliance-history/${deleteTarget.id}`, { params: { cascade: false } });
+      const targetId = deleteTarget.id;
+      const targetName = deleteTarget.filename;
+      setDocs((prev) => {
+        const remaining = prev.filter((d) => d.id !== targetId);
+        if (selectedId === targetId) {
+          setSelectedId(remaining[0]?.id ?? null);
+          if (remaining.length === 0) {
+            setDetail(null);
+          }
+        }
+        return remaining;
+      });
+      notify('success', { key: 'nbDeleteDocToast', params: { filename: targetName } }, 6000);
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'nbDeleteDocErr'));
+    }
+  };
+
+  const [compareSource, setCompareSource] = useState<NotebookDocItem | null>(null);
+  const [compareTarget, setCompareTarget] = useState<NotebookDocItem | null>(null);
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [compareData, setCompareData] = useState<{
+    sourceDetail: any;
+    targetDetail: any;
+  } | null>(null);
+
+  const handleStatusChange = async (doc: NotebookDocItem, newStatus: ReviewStatus) => {
+    setDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, review_status: newStatus } : d)));
+    if (detail && detail.id === doc.id) {
+      setDetail((prev) => (prev ? { ...prev, review_status: newStatus } : null));
+    }
+    try {
+      await api.put(`/api/compliance-history/${doc.id}`, { review_status: newStatus });
+      notify('success', `Status "${doc.filename}" diubah ke "${STATUS_CONFIG[newStatus].label}".`, 3500);
+    } catch {
+      setDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, review_status: doc.review_status } : d)));
+      if (detail && detail.id === doc.id) {
+        setDetail((prev) => (prev ? { ...prev, review_status: doc.review_status } : null));
+      }
+      notify('error', 'Gagal memperbarui status dokumen.', 4000);
+    }
+  };
+
+  const handleDownloadOriginal = async (doc: NotebookDocItem) => {
+    try {
+      notify('info', `Mengambil berkas asli ${doc.filename}...`, 2000);
+      const res = await api.get(`/api/compliance-history/${doc.id}/file`);
+      if (!res.data?.data) {
+        notify('error', 'Berkas fisik tidak ditemukan di penyimpanan.', 4000);
+        return;
+      }
+      const binary = atob(res.data.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const ext = extOf(doc.filename);
+      const mime = ext === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.data.filename || doc.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      notify('success', `Berhasil mengunduh "${doc.filename}".`, 3000);
+    } catch {
+      notify('error', 'Gagal mengunduh berkas asli.', 4000);
+    }
+  };
+
+  const handleExportReport = async (doc: NotebookDocItem) => {
+    try {
+      notify('info', `Menyiapkan laporan kepatuhan ${doc.filename}...`, 2000);
+      const res = await api.get(`/api/compliance-history/${doc.id}`);
+      const data = res.data;
+      const summ = data?.results?.summary;
+      const findings = data?.results?.results || [];
+      const st = (data.review_status || 'draft') as ReviewStatus;
+      const stConf = STATUS_CONFIG[st] || STATUS_CONFIG.draft;
+
+      const printWin = window.open('', '_blank', 'width=960,height=800');
+      if (!printWin) {
+        notify('error', 'Pop-up terblokir peramban. Harap izinkan pop-up.', 4000);
+        return;
+      }
+
+      printWin.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Laporan Kepatuhan - ${doc.filename}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; padding: 40px; margin: 0; line-height: 1.5; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px; }
+    .brand { font-size: 20px; font-weight: 700; color: #1e3a8a; }
+    .doc-title { font-size: 22px; font-weight: 700; margin: 0 0 6px 0; }
+    .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; font-size: 13px; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .meta-item { display: flex; flex-direction: column; }
+    .meta-label { color: #64748b; font-size: 11px; font-weight: 600; text-transform: uppercase; margin-bottom: 2px; }
+    .status-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: ${stConf.bg}; color: ${stConf.color}; }
+    .section-title { font-size: 15px; font-weight: 700; color: #0f172a; margin: 24px 0 12px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+    .summary-box { background: #f1f5f9; padding: 14px; border-radius: 8px; font-size: 13px; line-height: 1.6; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #e2e8f0; font-weight: 600; }
+    .pill-tag { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+    .pill-pass { background: #dcfce7; color: #15803d; }
+    .pill-fail { background: #fee2e2; color: #b91c1c; }
+    .pill-warn { background: #fef3c7; color: #b45309; }
+    @media print {
+      body { padding: 16px; }
+      button { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">LINTASARTA LEGAL ANALYZER</div>
+      <div style="font-size: 12px; color: #64748b;">Laporan Audit & Analisis Kepatuhan Kontrak</div>
+    </div>
+    <div style="text-align: right; font-size: 11px; color: #64748b;">
+      <div>Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
+      <div>ID Dokumen: ${doc.id.slice(0, 8)}</div>
+    </div>
+  </div>
+
+  <h1 class="doc-title">${doc.filename}</h1>
+  <div class="meta-grid">
+    <div class="meta-item"><span class="meta-label">Pihak Terkait</span><strong>${doc.company_name || summ?.pihak_pertama || '-'} & ${summ?.pihak_kedua || '-'}</strong></div>
+    <div class="meta-item"><span class="meta-label">Status Review</span><span><span class="status-badge">${stConf.label}</span> (${stConf.desc})</span></div>
+    <div class="meta-item"><span class="meta-label">Jenis Dokumen</span><strong>${summ?.jenis_dokumen || 'Perjanjian Kerja Sama'}</strong></div>
+    <div class="meta-item"><span class="meta-label">Tingkat Risiko</span><strong>${summ?.tingkat_risiko || 'SEDANG'}</strong></div>
+  </div>
+
+  <div class="section-title">Ringkasan Eksekutif</div>
+  <div class="summary-box">${summ?.ringkasan_eksekutif || 'Analisis kepatuhan hukum atas dokumen telah selesai dilaksanakan.'}</div>
+
+  <div class="section-title">Temuan Klausul & Evaluasi Kepatuhan</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 14%;">Klausul / Pasal</th>
+        <th style="width: 36%;">Isu / Analisis</th>
+        <th style="width: 36%;">Rekomendasi Revisi</th>
+        <th style="width: 14%;">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${findings.length > 0 ? findings.map((f: any) => `
+        <tr>
+          <td><strong>${f.pasal || 'Klausul'}</strong></td>
+          <td>${f.analisis || f.isu || '-'}</td>
+          <td>${f.rekomendasi || '-'}</td>
+          <td><span class="pill-tag ${f.status === 'PATUH' ? 'pill-pass' : f.status === 'BERISIKO' ? 'pill-fail' : 'pill-warn'}">${f.status || 'DITINJAU'}</span></td>
+        </tr>
+      `).join('') : '<tr><td colspan="4" style="text-align:center; padding: 14px;">Tidak ada temuan klausul khusus.</td></tr>'}
+    </tbody>
+  </table>
+
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.print();
+      }, 350);
+    };
+  </script>
+</body>
+</html>`);
+      printWin.document.close();
+    } catch {
+      notify('error', 'Gagal memproses ekspor laporan.', 4000);
+    }
+  };
+
+  const handleReanalyze = (doc: NotebookDocItem) => {
+    navigate(`/contracts/${doc.id}/workspace`);
+  };
+
+  const handleOpenCompare = (doc: NotebookDocItem) => {
+    const candidates = docs.filter((d) => d.id !== doc.id);
+    if (candidates.length === 0) {
+      notify('info', 'Perlu minimal 2 dokumen dalam notebook ini untuk melakukan perbandingan.', 4000);
+      return;
+    }
+    setCompareSource(doc);
+    setCompareTarget(candidates[0]);
+    setCompareData(null);
+    setCompareModalOpen(true);
+  };
+
+  const handleExecuteCompare = async () => {
+    if (!compareSource || !compareTarget) return;
+    setComparing(true);
+    try {
+      const [srcRes, tgtRes] = await Promise.all([
+        api.get(`/api/compliance-history/${compareSource.id}`),
+        api.get(`/api/compliance-history/${compareTarget.id}`),
+      ]);
+      setCompareData({
+        sourceDetail: srcRes.data,
+        targetDetail: tgtRes.data,
+      });
+    } catch {
+      notify('error', 'Gagal memuat data dokumen untuk perbandingan.', 4000);
+    } finally {
+      setComparing(false);
+    }
+  };
 
   const [detail, setDetail] = useState<NotebookDetail | null>(null);
   /* Full-page loading ONLY until the first detail arrives; document switches
@@ -101,6 +342,10 @@ export default function PenggunaNotebook() {
      workspace name from, so the documents response carries notebook_name.
      Null on legacy (document-rooted) responses — the old derivation stays. */
   const [nbName, setNbName] = useState<string | null>(null);
+  const [nbDesc, setNbDesc] = useState<string | null>(null);
+  const [notebookIcon, setNotebookIcon] = useState<string>('folder');
+  const [renameWsOpen, setRenameWsOpen] = useState(false);
+  const [deleteWsOpen, setDeleteWsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [repo, setRepo] = useState<RepoRow[]>([]);
   const [repoFailed, setRepoFailed] = useState(false);
@@ -125,12 +370,18 @@ export default function PenggunaNotebook() {
      file (uploaded right after the report is saved); PDFs render in an
      iframe from a blob URL — anything else (or missing storage) keeps the
      summary-paper fallback. */
-  const [srcPreview, setSrcPreview] = useState<{ state: 'loading' | 'ready' | 'unavailable'; url: string | null }>({ state: 'unavailable', url: null });
+  const [srcPreview, setSrcPreview] = useState<{
+    state: 'loading' | 'ready' | 'unavailable';
+    url: string | null;
+    rawBuffer?: ArrayBuffer | null;
+    fileType?: 'pdf' | 'docx' | 'other';
+  }>({ state: 'unavailable', url: null });
 
   /* Notebook documents: the URL id is the notebook's identity (the root
      document). The selected row drives the right-column preview below. */
   useEffect(() => {
     if (!reportId) return;
+    recordWorkspaceAccess(reportId);
     let cancelled = false;
     (async () => {
       // Entering a (different) notebook: drop the previous notebook's detail
@@ -139,12 +390,16 @@ export default function PenggunaNotebook() {
       setDetail(null);
       setLoadError(null);
       setNbName(null);
+      setNbDesc(null);
+      setNotebookIcon('folder');
       try {
         const res = await api.get(`/api/compliance-history/${reportId}/documents`);
         if (!cancelled) {
           const list: NotebookDocItem[] = res.data.documents ?? [];
           setDocs(list);
           setNbName(res.data.notebook_name ?? null);
+          setNbDesc(res.data.notebook_description ?? null);
+          setNotebookIcon(res.data.notebook_icon || 'folder');
           // Bootstrap the selection on the notebook's first document; once
           // set it survives refetches (an upload selects its own row).
           setSelectedId((prev) => (prev && list.some((d) => d.id === prev) ? prev : (list[0]?.id ?? null)));
@@ -244,28 +499,47 @@ export default function PenggunaNotebook() {
      page (embedded ComplianceResultsViewer) — the notebook only previews. */
 
   /* Fetch and decode the stored source file (base64 JSON, like the
-     repository's /api/pdf flow). Awaited-IIFE: keeps the setState-containing
-     fetch out of the effect body's direct call graph — same pattern as
-     LegalRepository's pdf loader. */
+     repository's /api/pdf flow) for PDF and DOCX. */
   useEffect(() => {
-    const isPdf = !!detail && extOf(detail.filename) === 'pdf';
+    const ext = extOf(detail?.filename || '');
+    const isSupported = !!detail && (ext === 'pdf' || ext === 'docx' || ext === 'doc');
     let cancelled = false;
     (async () => {
-      if (!isPdf) {
-        // Non-PDF (or a torn-away detail): clear any previous document's
-        // PDF — stale state would keep rendering the OLD file.
+      if (!isSupported) {
+        // Non-supported (or a torn-away detail): clear any previous document's
+        // preview — stale state would keep rendering the OLD file.
         if (!cancelled) setSrcPreview({ state: 'unavailable', url: null });
         return;
       }
-      setSrcPreview({ state: 'loading', url: null });
+      setSrcPreview({ state: 'loading', url: null, fileType: ext === 'pdf' ? 'pdf' : 'docx' });
       try {
         const res = await api.get(`/api/compliance-history/${selectedId}/file`);
         if (cancelled) return;
         const binary = atob(res.data.data);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        setSrcPreview({ state: 'ready', url });
+
+        if (ext === 'docx' || ext === 'doc') {
+          const blob = new Blob([bytes], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          const url = URL.createObjectURL(blob);
+          setSrcPreview({
+            state: 'ready',
+            url,
+            rawBuffer: bytes.buffer,
+            fileType: 'docx',
+          });
+        } else {
+          const blob = new Blob([bytes], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+          setSrcPreview({
+            state: 'ready',
+            url,
+            rawBuffer: bytes.buffer,
+            fileType: 'pdf',
+          });
+        }
       } catch {
         if (!cancelled) setSrcPreview({ state: 'unavailable', url: null });
       }
@@ -326,6 +600,9 @@ export default function PenggunaNotebook() {
       `${d.company_name ?? ''} ${d.filename}`.toLowerCase().includes(normalized));
   }, [docs, docQuery]);
 
+  /* Clean workspace (migration 017): holds no documents yet. */
+  const workspaceEmpty = !loadError && docs.length === 0;
+
   /* Select-all header: checked when every visible reference is selected,
      indeterminate when only some are (no JSX prop for it). Operates over the
      search-filtered visibleRepo, consistent with pre-B2 behavior. */
@@ -370,6 +647,29 @@ export default function PenggunaNotebook() {
       }));
   };
 
+  const handleRenameWorkspace = async (newName: string, newIcon?: string) => {
+    try {
+      await api.put(`/api/compliance-history/notebooks/${reportId}`, { name: newName, icon: newIcon });
+      setNbName(newName);
+      if (newIcon) {
+        setNotebookIcon(newIcon);
+      }
+      notify('success', { key: 'homeRenameToast', params: { name: newName } }, 6000);
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'homeRenameErr'));
+    }
+  };
+
+  const handleDeleteWorkspace = async () => {
+    try {
+      await api.delete(`/api/compliance-history/notebooks/${reportId}`);
+      notify('success', { key: 'homeDelToast', params: { name: notebookName } }, 6000);
+      navigate('/home');
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'homeDelErr'));
+    }
+  };
+
   if (!reportId) return null;
 
   return (
@@ -379,7 +679,37 @@ export default function PenggunaNotebook() {
         // document node appears when a workspace is double-click-opened —
         // NOT on single-click preview switches, which are transient.
         { label: t.navHome, to: '/home' },
-        ...(notebookName ? [{ label: notebookName, to: `/contracts/${reportId}` }] : []),
+        ...(notebookName
+          ? [
+              {
+                label: notebookName,
+                to: `/contracts/${reportId}`,
+                icon: notebookIcon,
+                actions: (
+                  <>
+                    <button
+                      type="button"
+                      className="ph-crumb-btn"
+                      onClick={() => setRenameWsOpen(true)}
+                      title={t.nbRenameWs}
+                      aria-label={t.nbRenameWs}
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className="ph-crumb-btn ph-crumb-btn--danger"
+                      onClick={() => setDeleteWsOpen(true)}
+                      title={t.nbDeleteWs}
+                      aria-label={t.nbDeleteWs}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                    </button>
+                  </>
+                ),
+              },
+            ]
+          : []),
       ]}
     >
       <main className="nb-main">
@@ -392,12 +722,17 @@ export default function PenggunaNotebook() {
               modal already passes this workspace's id, so the first
               analysis becomes the workspace's document list seed. */
           <div className="nb-panel">
-            <Inbox size={36} aria-hidden="true" />
-            <h3>{t.nbEmptyWsTitle}</h3>
-            <p>{t.nbEmptyWsBody}</p>
-            <button className="nb-btn nb-btn--primary" type="button" onClick={() => setUploadOpen(true)}>
-              <Plus size={15} aria-hidden="true" /> {t.nbEmptyWsCta}
-            </button>
+            <span className="nb-panel-icon-badge">
+              <WorkspaceIcon name={notebookIcon} size={38} />
+            </span>
+            <h3>{notebookName || t.nbEmptyWsTitle}</h3>
+            {nbDesc ? <p className="nb-panel-desc">{nbDesc}</p> : null}
+            <p className="nb-panel-sub">{t.nbEmptyWsBody}</p>
+            <div className="nb-panel-actions">
+              <button className="nb-btn nb-btn--primary" type="button" onClick={() => setUploadOpen(true)}>
+                <Plus size={15} aria-hidden="true" /> {t.nbEmptyWsCta}
+              </button>
+            </div>
           </div>
         ) : loadError ? (
           <div className="nb-panel">
@@ -513,7 +848,10 @@ export default function PenggunaNotebook() {
                     <PenggunaBackButton />
                     <span className="nb-kicker"><BookOpen size={14} aria-hidden="true" /> {t.nbDocKicker}</span>
                   </span>
-                  <h2>{t.nbDocTitle}</h2>
+                  <h2>
+                    <WorkspaceIcon name={notebookIcon} size={18} className="nb-docs-heading-icon" />
+                    {t.nbDocTitle}
+                  </h2>
                   <p>{t.nbDocSub}</p>
                 </div>
               </div>
@@ -526,7 +864,8 @@ export default function PenggunaNotebook() {
               <div className="nb-docs-toolbar">
                 <div className="nb-count"><strong>{fill(t.nbDocCount, { n: formatNumber(docs.length) })}</strong></div>
                 <button className="nb-add-btn" type="button" onClick={() => setUploadOpen(true)}>
-                  <Plus size={13} aria-hidden="true" /> {t.nbAnalyzeAnother}
+                  <Sparkles size={14} className="nb-add-btn-icon" aria-hidden="true" />
+                  <span>{t.nbAnalyzeAnother}</span>
                 </button>
                 <label className="nb-search nb-search--small">
                   <Search size={13} aria-hidden="true" />
@@ -545,15 +884,16 @@ export default function PenggunaNotebook() {
                     <span role="columnheader">{t.nbColReview}</span>
                     <span role="columnheader">{t.nbColAnalyzed}</span>
                     <span role="columnheader">{t.nbColType}</span>
+                    <span role="columnheader" className="nb-col-actions">{t.nbColActions}</span>
                   </div>
                   {visibleDocs.map((doc) => {
                     const ext = extOf(doc.filename);
                     const selected = doc.id === selectedId;
                     return (
-                      <button
+                      <div
                         key={doc.id}
-                        type="button"
                         role="row"
+                        tabIndex={0}
                         className={selected ? 'nb-row selected' : 'nb-row'}
                         aria-pressed={selected}
                         onClick={(e) => {
@@ -573,6 +913,12 @@ export default function PenggunaNotebook() {
                           setSelectedId(doc.id);
                         }}
                         onDoubleClick={() => navigate(`/contracts/${doc.id}/workspace`)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedId(doc.id);
+                          }
+                        }}
                         title={t.nbDocSub}
                       >
                         <span className="nb-row-name" role="cell">
@@ -582,10 +928,41 @@ export default function PenggunaNotebook() {
                             <small>{doc.company_name || titleOf(doc.filename)}</small>
                           </span>
                         </span>
-                        <span className="nb-row-chip" role="cell"><span className="nb-pill">{selected && summary?.jenis_dokumen ? summary.jenis_dokumen : ext.toUpperCase() || 'FILE'}</span></span>
+                        <span className="nb-row-chip" role="cell">
+                          {(() => {
+                            const st: ReviewStatus = doc.review_status || 'draft';
+                            const conf = STATUS_CONFIG[st] || STATUS_CONFIG.draft;
+                            return (
+                              <span
+                                className="nb-status-badge"
+                                style={{
+                                  color: conf.color,
+                                  backgroundColor: conf.bg,
+                                  borderColor: `${conf.color}40`,
+                                }}
+                                title={`Status Review: ${conf.label} - ${conf.desc}`}
+                              >
+                                <span className="nb-status-dot" style={{ backgroundColor: conf.color }} />
+                                <span className="nb-status-label">{conf.label}</span>
+                              </span>
+                            );
+                          })()}
+                        </span>
                         <span className="nb-row-cell" role="cell">{formatDate(doc.created_at)}</span>
                         <span className="nb-type-cell" role="cell">{ext.toUpperCase() || 'FILE'}<Check size={13} aria-hidden="true" /></span>
-                      </button>
+                        <span className="nb-actions-cell" role="cell" onClick={(e) => e.stopPropagation()}>
+                          <DocumentActionMenu
+                            doc={doc}
+                            onRename={() => setRenameTarget(doc)}
+                            onDelete={() => setDeleteTarget(doc)}
+                            onStatusChange={(newStatus) => void handleStatusChange(doc, newStatus)}
+                            onDownloadOriginal={() => void handleDownloadOriginal(doc)}
+                            onExportReport={() => void handleExportReport(doc)}
+                            onReanalyze={() => handleReanalyze(doc)}
+                            onCompare={() => handleOpenCompare(doc)}
+                          />
+                        </span>
+                      </div>
                     );
                   })}
                 </div>
@@ -605,8 +982,32 @@ export default function PenggunaNotebook() {
             <aside className={switching ? 'nb-insight nb-insight--switching' : 'nb-insight'}>
               <div className="nb-insight-heading">
                 <div>
-                  <span className="nb-kicker">{t.nbPreviewKicker}</span>
+                  <span className="nb-kicker">
+                    {fromExt === 'docx' || fromExt === 'doc'
+                      ? t.nbDocxViewer
+                      : t.nbPreviewKicker}
+                  </span>
                   <h2 title={detail.filename}>{detail.filename}</h2>
+                </div>
+                <div className="nb-insight-actions">
+                  <button
+                    type="button"
+                    className="nb-row-action-btn"
+                    onClick={() => setRenameTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at })}
+                    title={t.nbRenameDoc}
+                    aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
+                  >
+                    <Pencil size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="nb-row-action-btn nb-row-action-btn--delete"
+                    onClick={() => setDeleteTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at })}
+                    title={t.nbDeleteDoc}
+                    aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
                 </div>
               </div>
               <div className="nb-selected">
@@ -620,12 +1021,18 @@ export default function PenggunaNotebook() {
                 <span><Eye size={14} aria-hidden="true" /> {t.nbPreviewLabel}</span>
                 <span>{t.nbPreviewNote}</span>
               </div>
-              {srcPreview.state === 'ready' && srcPreview.url ? (
-                <iframe
-                  className="nb-frame"
-                  src={srcPreview.url}
-                  title={`${t.nbPreviewLabel}: ${detail.filename}`}
-                />
+              {srcPreview.state === 'ready' ? (
+                srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
+                  <div className="nb-frame nb-frame--docx">
+                    <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} />
+                  </div>
+                ) : srcPreview.url ? (
+                  <iframe
+                    className="nb-frame"
+                    src={srcPreview.url}
+                    title={`${t.nbPreviewLabel}: ${detail.filename}`}
+                  />
+                ) : null
               ) : srcPreview.state === 'loading' ? (
                 <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
               ) : (
@@ -672,6 +1079,196 @@ export default function PenggunaNotebook() {
           onClose={() => setRefUploadOpen(false)}
           onUploaded={refetchRefList}
         />
+      )}
+      {renameTarget && (
+        <RenameDialog
+          filename={renameTarget.filename}
+          onClose={() => setRenameTarget(null)}
+          onRename={handleRename}
+        />
+      )}
+      {deleteTarget && (
+        <DeleteConfirmDialog
+          filename={deleteTarget.filename}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={handleDelete}
+        />
+      )}
+      {renameWsOpen && (
+        <RenameDialog
+          filename={notebookName}
+          currentIcon={notebookIcon}
+          title={t.homeRenameTitle}
+          label={t.homeRenameLabel}
+          placeholder={t.homeRenamePlaceholder}
+          onClose={() => setRenameWsOpen(false)}
+          onRename={handleRenameWorkspace}
+        />
+      )}
+      {deleteWsOpen && (
+        <DeleteConfirmDialog
+          filename={notebookName}
+          title={t.homeDelTitle}
+          body={fill(t.homeDelBody, { name: notebookName })}
+          confirmLabel={t.homeCardDelete}
+          onClose={() => setDeleteWsOpen(false)}
+          onConfirm={handleDeleteWorkspace}
+        />
+      )}
+      {compareModalOpen && compareSource && (
+        <div className="nb-compare-overlay" onClick={() => setCompareModalOpen(false)}>
+          <div className="nb-compare-card" onClick={(e) => e.stopPropagation()}>
+            <div className="nb-compare-head">
+              <div className="nb-compare-head-title">
+                <GitCompare size={20} />
+                <h3>Bandingkan Dokumen</h3>
+              </div>
+              <button
+                type="button"
+                className="nb-compare-close"
+                onClick={() => setCompareModalOpen(false)}
+                title="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="nb-compare-body">
+              <div className="nb-compare-selectors">
+                <div className="nb-compare-box">
+                  <span className="nb-compare-box-label">Dokumen Basis (A)</span>
+                  <div className="nb-compare-doc-badge" title={compareSource.filename}>
+                    📄 {compareSource.filename}
+                  </div>
+                </div>
+
+                <div className="nb-compare-vs">VS</div>
+
+                <div className="nb-compare-box">
+                  <span className="nb-compare-box-label">Dokumen Pembanding (B)</span>
+                  <select
+                    className="nb-compare-select"
+                    value={compareTarget?.id || ''}
+                    onChange={(e) => {
+                      const found = docs.find((d) => d.id === e.target.value);
+                      if (found) {
+                        setCompareTarget(found);
+                        setCompareData(null);
+                      }
+                    }}
+                  >
+                    {docs
+                      .filter((d) => d.id !== compareSource.id)
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.filename}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+
+              {compareData ? (
+                <div className="nb-compare-grid">
+                  <div className="nb-compare-column">
+                    <div className="nb-compare-col-header">
+                      {compareSource.filename}
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Pihak Terkait</small>
+                      <strong>
+                        {compareData.sourceDetail.company_name ||
+                          compareData.sourceDetail.results?.summary?.pihak_pertama ||
+                          '-'}
+                      </strong>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Status Review</small>
+                      <span>
+                        {STATUS_CONFIG[(compareData.sourceDetail.review_status as ReviewStatus) || 'draft']?.label}
+                      </span>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Tingkat Risiko</small>
+                      <strong>
+                        {compareData.sourceDetail.results?.summary?.tingkat_risiko || 'SEDANG'}
+                      </strong>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Ringkasan Eksekutif</small>
+                      <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.5 }}>
+                        {compareData.sourceDetail.results?.summary?.ringkasan_eksekutif || 'Tidak ada ringkasan.'}
+                      </p>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Total Temuan Klausul</small>
+                      <strong>{compareData.sourceDetail.results?.results?.length || 0} klausul dievaluasi</strong>
+                    </div>
+                  </div>
+
+                  <div className="nb-compare-column">
+                    <div className="nb-compare-col-header">
+                      {compareTarget?.filename}
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Pihak Terkait</small>
+                      <strong>
+                        {compareData.targetDetail.company_name ||
+                          compareData.targetDetail.results?.summary?.pihak_pertama ||
+                          '-'}
+                      </strong>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Status Review</small>
+                      <span>
+                        {STATUS_CONFIG[(compareData.targetDetail.review_status as ReviewStatus) || 'draft']?.label}
+                      </span>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Tingkat Risiko</small>
+                      <strong>
+                        {compareData.targetDetail.results?.summary?.tingkat_risiko || 'SEDANG'}
+                      </strong>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Ringkasan Eksekutif</small>
+                      <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.5 }}>
+                        {compareData.targetDetail.results?.summary?.ringkasan_eksekutif || 'Tidak ada ringkasan.'}
+                      </p>
+                    </div>
+                    <div className="nb-compare-row-item">
+                      <small>Total Temuan Klausul</small>
+                      <strong>{compareData.targetDetail.results?.results?.length || 0} klausul dievaluasi</strong>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ textAlign: 'center', padding: '30px 10px' }}>
+                  <button
+                    type="button"
+                    className="nb-btn nb-btn--primary"
+                    onClick={handleExecuteCompare}
+                    disabled={comparing}
+                    style={{ margin: '0 auto', display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <Scale size={16} />
+                    {comparing ? 'Menganalisis Perbandingan...' : 'Mulai Analisis Komparasi'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="nb-compare-actions">
+              <button
+                type="button"
+                className="nb-btn nb-btn--ghost"
+                onClick={() => setCompareModalOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </PenggunaShell>
   );

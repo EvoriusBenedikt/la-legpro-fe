@@ -1,7 +1,8 @@
-﻿import { type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Moon, Search, Settings, Sun, X } from 'lucide-react';
 import NotificationDock from './NotificationDock';
+import { WorkspaceIcon } from './WorkspaceIcon';
 import { useAuth } from '../hooks/useAuth';
 import { useStrings } from '../i18n';
 import { setSetting } from '../settings';
@@ -31,6 +32,8 @@ export interface PenggunaSearchBoxProps {
 export interface PenggunaCrumb {
   label: string;
   to?: string;
+  icon?: string;
+  actions?: ReactNode;
 }
 
 interface PenggunaShellProps {
@@ -99,13 +102,16 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
                   {i > 0 && <ChevronRight size={12} className="ph-crumb-sep" aria-hidden="true" />}
                   {!last && node.to ? (
                     <Link className="ph-crumb-link" to={node.to} title={node.label}>
+                      {node.icon && <WorkspaceIcon name={node.icon} size={14} className="ph-crumb-icon" />}
                       {node.label}
                     </Link>
                   ) : (
                     <span className="ph-crumb-here" title={node.label} aria-current={last ? 'page' : undefined}>
+                      {node.icon && <WorkspaceIcon name={node.icon} size={14} className="ph-crumb-icon" />}
                       {node.label}
                     </span>
                   )}
+                  {node.actions && <span className="ph-crumb-actions">{node.actions}</span>}
                 </span>
               );
             })}

@@ -1,4 +1,4 @@
-﻿/* === PenggunaShell.css â€” FEAT phase-2 (2026-10-24) ==========================
+/* === PenggunaShell.css â€” FEAT phase-2 (2026-10-24) ==========================
    Standalone glass chrome shared by pengguna pages (home, contracts),
    extracted from phase-1's PenggunaHome.css so more than one page can
    mount the same topbar (brand / path menu / optional search / theme
@@ -92,9 +92,18 @@
 
 .ph-crumb-link,
 .ph-crumb-here {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ph-crumb-icon {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 6px;
+  flex-shrink: 0;
 }
 
 .ph-crumb-link {
@@ -118,6 +127,40 @@
      cap a long final node could push the actions off-screen. Same clipping
      grammar as the link nodes. */
   max-width: clamp(140px, 36vw, 300px);
+}
+
+.ph-crumb-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+
+.ph-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ph-crumb-btn:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+.ph-crumb-btn--danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.25);
 }
 
 /* search + icon buttons */

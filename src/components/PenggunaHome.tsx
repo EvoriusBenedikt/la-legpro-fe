@@ -2,16 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Calendar, Files, FolderOpen, Grid2X2,
-  Inbox, List, MoreVertical, Plus, RefreshCw, Sparkles, Trash2,
+  AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Calendar, FileText, Files, FolderOpen, Grid2X2,
+  Inbox, List, MoreVertical, Pencil, Plus, RefreshCw, Sparkles, Trash2,
 } from 'lucide-react';
 import PenggunaShell from './PenggunaShell';
 import LoadingOrb from './LoadingOrb';
+import { WorkspaceIcon } from './WorkspaceIcon';
+import { RenameDialog, CreateWorkspaceModal } from './DocActionModals';
+import { ConfirmDialog } from './ConfirmDialog';
 import { useContractUpload } from '../hooks/useContractUpload';
-import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
+import { getRecentWorkspaceIds, recordWorkspaceAccess } from '../services/recentWorkspaces';
 import { apiErrorMsg } from '../apiErrors';
 import './PenggunaHome.css';
 
@@ -42,16 +45,20 @@ interface NotebookRow extends ComplianceHistoryRow {
   /* Latest document's created_at in the notebook — "date modified" (the
      last time a document was added). Falls back to created_at for old rows. */
   modified_at: string | null;
+  last_accessed_at?: string | null;
+  description?: string;
+  icon?: string;
+  recent_documents?: string[];
 }
 
-/* Cover art palette (port of the prototype's cover-* gradients). */
+/* Cover art palette with matching ambient card tints. */
 const COVERS = [
-  { cls: 'cover-indigo', glyph: '⇄' },
-  { cls: 'cover-coral', glyph: '◈' },
-  { cls: 'cover-forest', glyph: '⌁' },
-  { cls: 'cover-sand', glyph: '▦' },
-  { cls: 'cover-violet', glyph: '◒' },
-  { cls: 'cover-teal', glyph: '◇' },
+  { cls: 'cover-indigo', tint: 'ph-tint-indigo', glyph: '⇄', accent: '#6f5ec7' },
+  { cls: 'cover-coral', tint: 'ph-tint-coral', glyph: '◈', accent: '#c08277' },
+  { cls: 'cover-forest', tint: 'ph-tint-forest', glyph: '⌁', accent: '#3f9079' },
+  { cls: 'cover-sand', tint: 'ph-tint-sand', glyph: '▦', accent: '#caa15c' },
+  { cls: 'cover-violet', tint: 'ph-tint-violet', glyph: '◒', accent: '#7a57c4' },
+  { cls: 'cover-teal', tint: 'ph-tint-teal', glyph: '◇', accent: '#2f8a94' },
 ] as const;
 
 function coverFor(id: string) {
@@ -85,72 +92,6 @@ function handleMenuKeys(e: ReactKeyboardEvent<HTMLElement>) {
   items[next].focus();
 }
 
-/* Danger confirmation for card → menu → delete, mirroring ContractMonitor's
-   local ConfirmDialog: names the workspace that dies, failure inline with
-   retry, Escape/overlay close, focus restored via useDialogA11y. */
-interface ConfirmState {
-  title: Msg;
-  body: Msg;
-  confirmLabel: Msg;
-  onConfirm: () => Promise<void>;
-}
-
-const ConfirmDialog = ({ state, onClose }: { state: ConfirmState; onClose: () => void }) => {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<Msg | null>(null);
-  const t = useStrings();
-
-  useDialogA11y(true, pending ? () => undefined : onClose, dialogRef);
-
-  const runConfirm = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await state.onConfirm();
-      onClose();
-    } catch (err) {
-      setError(err instanceof LocalizedError ? err.msg : { key: 'errUnexpected' });
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <div
-      className="modal-overlay"
-      onMouseDown={e => { if (e.target === e.currentTarget && !pending) onClose(); }}
-    >
-      <div
-        ref={dialogRef}
-        className="confirm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ph-confirm-title"
-        aria-busy={pending}
-        tabIndex={-1}
-      >
-        <h3 className="confirm-modal-title" id="ph-confirm-title">{msg(t, state.title)}</h3>
-        <p className="confirm-modal-body">{msg(t, state.body)}</p>
-        {error && <p className="confirm-modal-error" role="alert">{msg(t, error)}</p>}
-        <div className="confirm-modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={pending}>
-            {t.cmCancel}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => { void runConfirm(); }}
-            disabled={pending}
-          >
-            {pending ? t.cmWorking : msg(t, state.confirmLabel)}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 export default function PenggunaHome() {
   const t = useStrings();
   const { formatDate, formatNumber } = useDateFormatters();
@@ -162,25 +103,18 @@ export default function PenggunaHome() {
   const [view, setView] = useState<'grid' | 'list'>('grid');
   /* List view is sortable by date modified; newest first by default. */
   const [modifiedSort, setModifiedSort] = useState<'desc' | 'asc'>('desc');
-  /* FEAT (2026-10-27, user: the add button "should just function as adding
-     a clean workspace instead of uploading documents"): the hero CTA, the
-     mobile dock and the empty-state CTA all mint an EMPTY workspace
-     (migration 017: POST /compliance-history/notebooks) and navigate
-     straight into it. Uploading then happens INSIDE the workspace page
-     ("Analyze first document") — the home page never opens an upload modal.
-     Failure: toast (same grammar as the delete flow); success navigates
-     away so the component unmounts before the flag would ever need
-     resetting. */
-  const [creating, setCreating] = useState(false);
-  const createWorkspace = async () => {
-    if (creating) return;
-    setCreating(true);
+  /* FEAT (2026-10-27 & 2026-11-06): opening a form modal to enter
+     workspace name and optional description/notes. On submit, POST
+     /compliance-history/notebooks creates the workspace and navigates
+     straight into it. */
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const handleCreateWorkspace = async (name: string, description: string, icon?: string) => {
     try {
-      const res = await api.post('/api/compliance-history/notebooks', { name: t.homeNewWsName });
+      const res = await api.post('/api/compliance-history/notebooks', { name, description, icon });
       navigate(`/contracts/${res.data.notebook_id}`);
     } catch (err) {
       notify('error', apiErrorMsg(err, 'homeCreateErr'), 12000);
-      setCreating(false);
+      throw err;
     }
   };
   /* NotebookLM-style card kebab (2026-10-27): one open menu at a time,
@@ -192,6 +126,7 @@ export default function PenggunaHome() {
     { doc: NotebookRow; top: number; left: number; anchorTop: number } | null
   >(null);
   const [deleteTarget, setDeleteTarget] = useState<NotebookRow | null>(null);
+  const [renameTarget, setRenameTarget] = useState<NotebookRow | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
@@ -286,6 +221,55 @@ export default function PenggunaHome() {
         : modOf(a).localeCompare(modOf(b)));
   }, [filteredDocs, modifiedSort]);
 
+  const [recentTick, setRecentTick] = useState(0);
+  useEffect(() => {
+    const onUpdate = () => setRecentTick((t) => t + 1);
+    window.addEventListener('recent-workspaces-updated', onUpdate);
+    return () => window.removeEventListener('recent-workspaces-updated', onUpdate);
+  }, []);
+
+  /* Top 4 recently opened/modified workspaces for the Recent section.
+     Uses browser access history and backend last_accessed_at so that
+     clicking any workspace immediately promotes it to Recent workspaces. */
+  const recentDocs = useMemo(() => {
+    const localRecentIds = getRecentWorkspaceIds();
+    const localRank = new Map<string, number>();
+    localRecentIds.forEach((id, idx) => localRank.set(id, idx));
+
+    const accessOf = (d: NotebookRow) => d.last_accessed_at ?? d.modified_at ?? d.created_at;
+
+    return [...filteredDocs]
+      .sort((a, b) => {
+        const rankA = localRank.has(a.id) ? localRank.get(a.id)! : 999999;
+        const rankB = localRank.has(b.id) ? localRank.get(b.id)! : 999999;
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+        return accessOf(b).localeCompare(accessOf(a));
+      })
+      .slice(0, 4);
+  }, [filteredDocs, recentTick]);
+
+  const openCardMenu = (doc: NotebookRow, buttonEl: HTMLElement) => {
+    if (menuFor?.doc.id === doc.id) {
+      setMenuFor(null);
+      return;
+    }
+    const r = buttonEl.getBoundingClientRect();
+    const MENU_W = 190;
+    setMenuFor({
+      doc,
+      top: r.bottom + 4,
+      left: Math.max(8, Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8)),
+      anchorTop: r.top,
+    });
+  };
+
+  const totalWorkspaces = documents.length;
+  const totalContracts = useMemo(() => {
+    return documents.reduce((sum, d) => sum + (d.document_count || 0), 0);
+  }, [documents]);
+
   const loadingPanel = isLoading ? (
     <LoadingOrb className="loading-orb--padded" label={t.homeLoading} />
   ) : loadError ? (
@@ -302,7 +286,7 @@ export default function PenggunaHome() {
       <Inbox size={36} aria-hidden="true" />
       <h3>{t.homeEmptyTitle}</h3>
       <p>{t.homeEmptyBody}</p>
-      <button className="ph-button ph-button--primary" type="button" onClick={() => { void createWorkspace(); }} disabled={creating}>
+      <button className="ph-button ph-button--primary" type="button" onClick={() => setCreateModalOpen(true)}>
         <Plus size={16} aria-hidden="true" /> {t.homeCtaNewWorkspace}
       </button>
     </div>
@@ -331,154 +315,274 @@ export default function PenggunaHome() {
             </h1>
             <p className="ph-body">{t.homeHeroBody}</p>
           </div>
-          <button
-            className="ph-button ph-button--primary ph-hero-cta"
-            type="button"
-            onClick={() => { void createWorkspace(); }}
-            disabled={creating}
-          >
-            <Plus size={17} aria-hidden="true" />
-            <span className="ph-dock-pill-label">{creating ? t.homeCreating : t.homeCtaNewWorkspace}</span>
-          </button>
-        </section>
-
-        {/* Recent workspaces — merged recently-opened + library, in recent
-            order (the /notebooks endpoint already returns created_at DESC),
-            with the grid/list view controls and the topbar search filter.
-            loadingPanel covers the loading/error/empty states. */}
-        {loadingPanel}
-        {!loadingPanel && documents.length > 0 && (
-          <section className="ph-section" aria-label={t.homeRecentKicker}>
-            <div className="ph-section-heading">
-              <div>
-                <span className="ph-kicker">{t.homeRecentKicker}</span>
-                <h2>{t.homeRecentTitle}</h2>
+          <div className="ph-hero-right">
+            <div className="ph-hero-stats" role="region" aria-label="Library statistics">
+              <div className="ph-stat-chip">
+                <span className="ph-stat-value">{formatNumber(totalWorkspaces)}</span>
+                <span className="ph-stat-label">{t.homeStatsWorkspaces}</span>
               </div>
-              <div className="ph-view-controls" role="group" aria-label={t.homeViewAria}>
-                <button
-                  type="button"
-                  className={view === 'grid' ? 'ph-view-btn active' : 'ph-view-btn'}
-                  onClick={() => { setView('grid'); setMenuFor(null); }}
-                  aria-label={t.homeViewGrid}
-                  aria-pressed={view === 'grid'}
-                ><Grid2X2 size={16} aria-hidden="true" /></button>
-                <button
-                  type="button"
-                  className={view === 'list' ? 'ph-view-btn active' : 'ph-view-btn'}
-                  onClick={() => { setView('list'); setMenuFor(null); }}
-                  aria-label={t.homeViewList}
-                  aria-pressed={view === 'list'}
-                ><List size={17} aria-hidden="true" /></button>
+              <div className="ph-stat-divider" aria-hidden="true" />
+              <div className="ph-stat-chip">
+                <span className="ph-stat-value">{formatNumber(totalContracts)}</span>
+                <span className="ph-stat-label">{t.homeStatsDocuments}</span>
+              </div>
+              <div className="ph-stat-divider" aria-hidden="true" />
+              <div className="ph-stat-chip ph-stat-chip--badge">
+                <span className="ph-stat-dot" aria-hidden="true" />
+                <span className="ph-stat-label">{t.homeStatsAiReady}</span>
               </div>
             </div>
-            {filteredDocs.length === 0 ? (
-              <div className="ph-panel ph-panel--flat">
-                <Inbox size={34} aria-hidden="true" />
-                <h3>{t.homeNoMatchTitle}</h3>
-                <p>{t.homeNoMatchBody}</p>
-                <button className="ph-button ph-button--ghost" type="button" onClick={() => setQuery('')}>{t.cmClearFilters}</button>
-              </div>
-            ) : view === 'grid' ? (
-              <div className="ph-lib-grid">
-                {sortedDocs.map((doc) => {
-                  const cover = coverFor(doc.id);
-                  const name = doc.company_name ?? doc.filename;
-                  const menuOpen = menuFor?.doc.id === doc.id;
-                  return (
-                    /* NotebookLM-style tile (2026-10-27): small gradient
-                       cover icon top-left, kebab menu top-right, title +
-                       meta pinned to the bottom. The card is NOT an <a> —
-                       a nested button would be illegal interactive
-                       content — so a stretched link covers the card and
-                       the kebab sits above it (z-index). */
-                    <div key={doc.id} className="ph-lib-card">
-                      <div className="ph-card-top">
-                        <span className={`ph-glyph-chip ${cover.cls}`} aria-hidden="true">{cover.glyph}</span>
-                        <button
-                          type="button"
-                          className="ph-card-menu-btn"
-                          onClick={(e) => {
-                            if (menuOpen) { setMenuFor(null); return; }
-                            /* Anchor the portaled menu to the button's
-                               right edge, clamped into the viewport. */
-                            const r = e.currentTarget.getBoundingClientRect();
-                            const MENU_W = 190;
-                            setMenuFor({
-                              doc,
-                              top: r.bottom + 4,
-                              left: Math.max(8, Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8)),
-                              anchorTop: r.top,
-                            });
-                          }}
-                          aria-label={t.homeCardMenuAria}
-                          aria-haspopup="true"
-                          aria-expanded={menuOpen}
-                        >
-                          <MoreVertical size={16} aria-hidden="true" />
-                        </button>
+            <button
+              className="ph-button ph-button--primary ph-hero-cta"
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+            >
+              <Plus size={17} aria-hidden="true" />
+              <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Recent workspaces & Your workspaces */}
+        {loadingPanel}
+        {!loadingPanel && documents.length > 0 && (
+          filteredDocs.length === 0 ? (
+            <div className="ph-panel ph-panel--flat">
+              <Inbox size={34} aria-hidden="true" />
+              <h3>{t.homeNoMatchTitle}</h3>
+              <p>{t.homeNoMatchBody}</p>
+              <button className="ph-button ph-button--ghost" type="button" onClick={() => setQuery('')}>{t.cmClearFilters}</button>
+            </div>
+          ) : (
+            <>
+              {/* Recent workspaces — showcase top 4 recently opened workspaces with bigger cards */}
+              <section className="ph-section" aria-label={t.homeRecentTitle}>
+                <div className="ph-section-heading">
+                  <div>
+                    <span className="ph-kicker">{t.homeRecentKicker}</span>
+                    <h2>{t.homeRecentTitle}</h2>
+                  </div>
+                </div>
+                <div className="ph-recent-grid">
+                  {recentDocs.map((doc) => {
+                    const cover = coverFor(doc.id);
+                    const name = doc.company_name ?? doc.filename;
+                    const menuOpen = menuFor?.doc.id === doc.id;
+                    const hasFiles = doc.document_count > 0;
+                    const recentDocsList: string[] = Array.isArray(doc.recent_documents)
+                      ? doc.recent_documents
+                      : typeof doc.recent_documents === 'string'
+                        ? (() => { try { return JSON.parse(doc.recent_documents); } catch { return []; } })()
+                        : [];
+                    const primaryFilename = recentDocsList[0] || (doc.filename ? doc.filename : null) || (hasFiles ? name : null);
+                    const ext = primaryFilename ? (primaryFilename.split('.').pop() ?? '').toLowerCase() : '';
+                    const secondaryTitle = recentDocsList.length > 1
+                      ? recentDocsList.slice(1).map((f, i) => `${i + 2}. ${f}`).join('\n')
+                      : undefined;
+
+                    return (
+                      <div key={doc.id} className={`ph-lib-card ph-recent-card ${cover.tint}`}>
+                        <div className="ph-card-top">
+                          <span className={`ph-glyph-chip ph-glyph-chip--large ${cover.cls}`} aria-hidden="true">
+                            <WorkspaceIcon name={doc.icon} size={24} className="ph-glyph-icon" />
+                          </span>
+                          <button
+                            type="button"
+                            className="ph-card-menu-btn"
+                            onClick={(e) => openCardMenu(doc, e.currentTarget)}
+                            aria-label={t.homeCardMenuAria}
+                            aria-haspopup="true"
+                            aria-expanded={menuOpen}
+                          >
+                            <MoreVertical size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        {/* Center Feature: Stacked Document Preview */}
+                        <div className="ph-card-preview-area" aria-hidden="true">
+                          {hasFiles && primaryFilename ? (
+                            <div className="ph-doc-stack">
+                              <div className="ph-stack-back" />
+                              <div className="ph-stack-mid" />
+                              <div className="ph-stack-front">
+                                <div className="ph-stack-sheet-header">
+                                  <FileText size={14} className={`ph-stack-file-icon ph-stack-file-icon--${ext}`} />
+                                  <span className="ph-stack-filename" title={primaryFilename}>
+                                    {primaryFilename}
+                                  </span>
+                                </div>
+                                {doc.document_count > 1 && (
+                                  <span className="ph-stack-count-badge" title={secondaryTitle}>
+                                    {fill(t.homeMoreFiles, { n: formatNumber(doc.document_count - 1) })}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="ph-stack-empty">
+                              <FileText size={15} className="ph-stack-empty-icon" />
+                              <span>{t.homePreviewEmpty}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="ph-lib-copy ph-recent-copy">
+                          <h3 title={name}>{name}</h3>
+                          <div className="ph-recent-meta-row">
+                            <p>
+                              {formatDate(doc.modified_at ?? doc.created_at)}
+                              <span className="ph-lib-dot" aria-hidden="true">·</span>
+                              {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
+                            </p>
+                            <span className="ph-card-open-badge" aria-hidden="true">
+                              {t.homeOpenWorkspace} <ArrowUpRight size={13} />
+                            </span>
+                          </div>
+                        </div>
+                        <Link
+                          className="ph-card-link"
+                          to={`/contracts/${doc.id}`}
+                          aria-label={t.homeCardOpen}
+                          onClick={() => recordWorkspaceAccess(doc.id)}
+                        />
                       </div>
-                      <div className="ph-lib-copy">
-                        <h3 title={name}>{name}</h3>
-                        {/* Date modified + doc count per the 2026-10-26
-                            user request; plain text + dot matches the
-                            reference tiles (icons stayed list-only). */}
-                        <p>
-                          {formatDate(doc.modified_at ?? doc.created_at)}
-                          <span className="ph-lib-dot" aria-hidden="true">·</span>
-                          {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
-                        </p>
-                      </div>
-                      <Link
-                        className="ph-card-link"
-                        to={`/contracts/${doc.id}`}
-                        aria-label={t.homeCardOpen}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="ph-lib-table" role="table" aria-label={t.homeRecentTitle}>
-                <div className="ph-lib-thead" role="row">
-                  <span className="ph-lib-th ph-lib-th--name" role="columnheader">{t.homeColName}</span>
-                  <span className="ph-lib-th ph-lib-th--mod" role="columnheader">
-                    {t.homeColModified}
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Your workspaces — compact library with smaller cards to fit more in the section, plus grid/list views */}
+              <section className="ph-section" aria-label={t.homeYourWorkspacesTitle}>
+                <div className="ph-section-heading">
+                  <div>
+                    <span className="ph-kicker">{t.homeYourWorkspacesKicker}</span>
+                    <h2>{t.homeYourWorkspacesTitle}</h2>
+                  </div>
+                  <div className="ph-view-controls" role="group" aria-label={t.homeViewAria}>
                     <button
                       type="button"
-                      className="ph-sort-btn"
-                      onClick={() => setModifiedSort((s) => (s === 'desc' ? 'asc' : 'desc'))}
-                      aria-label={modifiedSort === 'desc' ? t.homeSortOldest : t.homeSortNewest}
-                      title={modifiedSort === 'desc' ? t.homeSortOldest : t.homeSortNewest}
-                    >
-                      {modifiedSort === 'desc'
-                        ? <ArrowDown size={14} aria-hidden="true" />
-                        : <ArrowUp size={14} aria-hidden="true" />}
-                    </button>
-                  </span>
-                  <span className="ph-lib-th ph-lib-th--docs" role="columnheader">{t.homeColDocs}</span>
+                      className={view === 'grid' ? 'ph-view-btn active' : 'ph-view-btn'}
+                      onClick={() => { setView('grid'); setMenuFor(null); }}
+                      aria-label={t.homeViewGrid}
+                      aria-pressed={view === 'grid'}
+                    ><Grid2X2 size={16} aria-hidden="true" /></button>
+                    <button
+                      type="button"
+                      className={view === 'list' ? 'ph-view-btn active' : 'ph-view-btn'}
+                      onClick={() => { setView('list'); setMenuFor(null); }}
+                      aria-label={t.homeViewList}
+                      aria-pressed={view === 'list'}
+                    ><List size={17} aria-hidden="true" /></button>
+                  </div>
                 </div>
-                {sortedDocs.map((doc) => {
-                  const cover = coverFor(doc.id);
-                  return (
-                    <Link key={doc.id} className="ph-lib-row" to={`/contracts/${doc.id}`} role="row">
-                      <span className="ph-lib-td ph-lib-td--name" role="cell">
-                        <span className={`ph-glyph-chip ${cover.cls}`} aria-hidden="true">{cover.glyph}</span>
-                        <span className="ph-lib-name" title={doc.company_name ?? doc.filename}>
-                          {doc.company_name ?? doc.filename}
-                        </span>
+                {view === 'grid' ? (
+                  <div className="ph-compact-grid">
+                    {sortedDocs.map((doc) => {
+                      const cover = coverFor(doc.id);
+                      const name = doc.company_name ?? doc.filename;
+                      const menuOpen = menuFor?.doc.id === doc.id;
+                      return (
+                        <div key={doc.id} className={`ph-lib-card ph-compact-card ${cover.tint}`}>
+                          <div className="ph-card-top">
+                            <span className={`ph-glyph-chip ph-glyph-chip--compact ${cover.cls}`} aria-hidden="true">
+                              <WorkspaceIcon name={doc.icon} size={18} className="ph-glyph-icon" />
+                            </span>
+                            <button
+                              type="button"
+                              className="ph-card-menu-btn ph-card-menu-btn--compact"
+                              onClick={(e) => openCardMenu(doc, e.currentTarget)}
+                              aria-label={t.homeCardMenuAria}
+                              aria-haspopup="true"
+                              aria-expanded={menuOpen}
+                            >
+                              <MoreVertical size={14} aria-hidden="true" />
+                            </button>
+                          </div>
+                          <div className="ph-lib-copy ph-compact-copy">
+                            <h3 title={name}>{name}</h3>
+                            <p>
+                              {formatDate(doc.modified_at ?? doc.created_at)}
+                              <span className="ph-lib-dot" aria-hidden="true">·</span>
+                              {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
+                            </p>
+                          </div>
+                          <Link
+                            className="ph-card-link"
+                            to={`/contracts/${doc.id}`}
+                            aria-label={t.homeCardOpen}
+                            onClick={() => recordWorkspaceAccess(doc.id)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="ph-lib-table" role="table" aria-label={t.homeYourWorkspacesTitle}>
+                    <div className="ph-lib-thead" role="row">
+                      <span className="ph-lib-th ph-lib-th--name" role="columnheader">{t.homeColName}</span>
+                      <span className="ph-lib-th ph-lib-th--mod" role="columnheader">
+                        {t.homeColModified}
+                        <button
+                          type="button"
+                          className="ph-sort-btn"
+                          onClick={() => setModifiedSort((s) => (s === 'desc' ? 'asc' : 'desc'))}
+                          aria-label={modifiedSort === 'desc' ? t.homeSortOldest : t.homeSortNewest}
+                          title={modifiedSort === 'desc' ? t.homeSortOldest : t.homeSortNewest}
+                        >
+                          {modifiedSort === 'desc'
+                            ? <ArrowDown size={14} aria-hidden="true" />
+                            : <ArrowUp size={14} aria-hidden="true" />}
+                        </button>
                       </span>
-                      <span className="ph-lib-td ph-lib-td--mod" role="cell">
-                        <Calendar size={13} aria-hidden="true" /> {formatDate(doc.modified_at ?? doc.created_at)}
-                      </span>
-                      <span className="ph-lib-td ph-lib-td--docs" role="cell">
-                        <Files size={13} aria-hidden="true" /> {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                      <span className="ph-lib-th ph-lib-th--docs" role="columnheader">{t.homeColDocs}</span>
+                      <span className="ph-lib-th ph-lib-th--actions" role="columnheader">{t.homeColActions}</span>
+                    </div>
+                    {sortedDocs.map((doc) => {
+                      const cover = coverFor(doc.id);
+                      return (
+                        <div key={doc.id} className="ph-lib-row" role="row">
+                          <Link className="ph-lib-td ph-lib-td--name" to={`/contracts/${doc.id}`} role="cell" onClick={() => recordWorkspaceAccess(doc.id)}>
+                            <span className={`ph-glyph-chip ${cover.cls}`} aria-hidden="true">
+                              <WorkspaceIcon name={doc.icon} size={18} className="ph-glyph-icon" />
+                            </span>
+                            <span className="ph-lib-name" title={doc.company_name ?? doc.filename}>
+                              {doc.company_name ?? doc.filename}
+                            </span>
+                          </Link>
+                          <Link className="ph-lib-td ph-lib-td--mod" to={`/contracts/${doc.id}`} role="cell" onClick={() => recordWorkspaceAccess(doc.id)}>
+                            <Calendar size={13} aria-hidden="true" /> {formatDate(doc.modified_at ?? doc.created_at)}
+                          </Link>
+                          <Link className="ph-lib-td ph-lib-td--docs" to={`/contracts/${doc.id}`} role="cell" onClick={() => recordWorkspaceAccess(doc.id)}>
+                            <Files size={13} aria-hidden="true" /> {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
+                          </Link>
+                          <div className="ph-lib-td ph-lib-td--actions" role="cell">
+                            <button
+                              type="button"
+                              className="ph-row-action-btn"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setRenameTarget(doc); }}
+                              title={t.homeCardRename}
+                              aria-label={t.homeCardRename}
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className="ph-row-action-btn ph-row-action-btn--delete"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); setDeleteTarget(doc); }}
+                              title={t.homeCardDelete}
+                              aria-label={t.homeCardDelete}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )
         )}
       </main>
 
@@ -500,11 +604,22 @@ export default function PenggunaHome() {
             type="button"
             autoFocus
             onClick={() => {
+              recordWorkspaceAccess(menuFor.doc.id);
               navigate(`/contracts/${menuFor.doc.id}`);
               setMenuFor(null);
             }}
           >
             <FolderOpen size={14} aria-hidden="true" /> {t.homeCardOpen}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              setRenameTarget(menuFor.doc);
+              setMenuFor(null);
+            }}
+          >
+            <Pencil size={14} aria-hidden="true" /> {t.homeCardRename}
           </button>
           <button
             role="menuitem"
@@ -519,6 +634,29 @@ export default function PenggunaHome() {
           </button>
         </div>,
         document.body
+      )}
+
+      {/* Rename dialog — updates workspace name via PUT /api/compliance-history/notebooks/{id} */}
+      {renameTarget && (
+        <RenameDialog
+          filename={renameTarget.company_name ?? renameTarget.filename}
+          currentIcon={renameTarget.icon}
+          title={t.homeRenameTitle}
+          label={t.homeRenameLabel}
+          placeholder={t.homeRenamePlaceholder}
+          onClose={() => setRenameTarget(null)}
+          onRename={async (newName, newIcon) => {
+            try {
+              await api.put(`/api/compliance-history/notebooks/${renameTarget.id}`, { name: newName, icon: newIcon });
+            } catch (err) {
+              throw new LocalizedError(apiErrorMsg(err, 'homeRenameErr'));
+            }
+            setDocuments((prev) =>
+              prev.map((d) => (d.id === renameTarget.id ? { ...d, company_name: newName, icon: newIcon } : d))
+            );
+            notify('success', { key: 'homeRenameToast', params: { name: newName } }, 6000);
+          }}
+        />
       )}
 
       {/* Delete confirmation — the backend cascade removes every document
@@ -547,11 +685,18 @@ export default function PenggunaHome() {
       {/* Mobile bottom dock (≤680px only, CSS-gated): the hero CTA hides on
           phones, so adding a clean workspace stays thumb-reachable. */}
       <div className="ph-dock">
-        <button className="ph-dock-pill ph-dock-pill--primary" type="button" onClick={() => { void createWorkspace(); }} disabled={creating}>
+        <button className="ph-dock-pill ph-dock-pill--primary" type="button" onClick={() => setCreateModalOpen(true)}>
           <Plus size={17} aria-hidden="true" />
-          <span className="ph-dock-pill-label">{creating ? t.homeCreating : t.homeCtaNewWorkspace}</span>
+          <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
         </button>
       </div>
+
+      {createModalOpen && (
+        <CreateWorkspaceModal
+          onClose={() => setCreateModalOpen(false)}
+          onCreate={handleCreateWorkspace}
+        />
+      )}
     </PenggunaShell>
   );
 }
