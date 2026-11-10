@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * Unit tests for workspaceIconRules
  * Run via: node --experimental-strip-types src/utils/workspaceIconRules.test.ts
