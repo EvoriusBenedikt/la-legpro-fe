@@ -1,12 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, FileText,
+  ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, FileEdit, FileText,
+  Pencil, Trash2,
 } from 'lucide-react';
+import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
+import { useContractUpload } from '../hooks/useContractUpload';
 import PenggunaShell, { PenggunaBackButton } from './PenggunaShell';
 import LoadingOrb from './LoadingOrb';
+import DocxViewer from './DocxViewer';
 import ComplianceResultsViewer, { type ComplianceSummary, type ComplianceResult } from './ComplianceResultsViewer';
-import { useStrings, msg, type Msg } from '../i18n';
+import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { apiErrorMsg } from '../apiErrors';
@@ -23,13 +27,17 @@ import './PenggunaNotebook.css';
    itself remains its own page. Lazy so the heavy chat chunk is only
    fetched when the tool is actually pressed. */
 const LegalOpinion = lazy(() => import('./LegalOpinion'));
+const DocumentEditor = lazy(() => import('./editor/DocumentEditor'));
+
+type WorkspaceTool = 'preview' | 'chat' | 'editor';
 
 /* FEAT phase-2c (2026-10-24): pengguna-only document workspace — the
    prototype's second screen opened by DOUBLE-clicking the uploaded
    document on the notebook page (App.tsx routes /contracts/{id}/workspace
    here, outside the classic shell). Columns: left = document card +
    document tools (Analysis scrolls to the embedded compliance analysis
-   below the preview; Chatbot jumps to the Legal Opinion module);
+   below the preview; Chatbot jumps to the Legal Opinion module; Editor
+   opens the in-place live document editor);
    right/main = kicker + filename hero, "Siap ditinjau" chip, the real PDF
    viewer panel (stored file → iframe; summary-paper fallback for missing
    storage / legacy rows / non-PDF) and the full analysis embedded in the
@@ -68,26 +76,77 @@ export default function PenggunaWorkspace() {
   const [detail, setDetail] = useState<NotebookDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<Msg | null>(null);
-  const [srcPreview, setSrcPreview] = useState<{ state: 'loading' | 'ready' | 'unavailable'; url: string | null }>({ state: 'unavailable', url: null });
-  /* In-place chat (phase-3): the Chatbot tool swaps the workspace into the
-     legal-opinion chat view on the SAME path — no navigation. */
-  const [chatOpen, setChatOpen] = useState(false);
+  const [srcPreview, setSrcPreview] = useState<{
+    state: 'loading' | 'ready' | 'unavailable';
+    url: string | null;
+    rawBuffer?: ArrayBuffer | null;
+    fileType?: 'pdf' | 'docx' | 'other';
+  }>({ state: 'unavailable', url: null });
+  /* In-place tool views: Chatbot and Editor swap the workspace main column
+     on the SAME path without navigation. */
+  const [activeTool, setActiveTool] = useState<WorkspaceTool>('preview');
+  const { notify } = useContractUpload();
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [pinTarget, setPinTarget] = useState<{ text?: string; title?: string; timestamp?: number } | null>(null);
+  const docViewerRef = useRef<HTMLDivElement>(null);
+
+  const handlePinClause = (item: ComplianceResult) => {
+    const scrollAndPin = () => {
+      docViewerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setPinTarget({
+        title: item.pasal,
+        text: item.isi_pasal,
+        timestamp: Date.now(),
+      });
+    };
+
+    if (activeTool === 'preview') {
+      scrollAndPin();
+      return;
+    }
+    setActiveTool('preview');
+    requestAnimationFrame(() => requestAnimationFrame(scrollAndPin));
+  };
+
+  const handleRename = async (newName: string) => {
+    try {
+      const res = await api.put(`/api/compliance-history/${reportId}`, { filename: newName });
+      const cleanName = res.data.filename || newName;
+      setDetail((prev) => (prev ? { ...prev, filename: cleanName } : null));
+      notify('success', { key: 'nbRenameToast', params: { name: cleanName, filename: cleanName } }, 6000);
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'nbRenameErr'));
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!detail) return;
+    try {
+      await api.delete(`/api/compliance-history/${reportId}`, { params: { cascade: false } });
+      notify('success', { key: 'nbDeleteDocToast', params: { name: detail.filename, filename: detail.filename } }, 6000);
+      navigate(`/contracts/${detail.notebook_id || reportId}`);
+    } catch (err) {
+      throw new LocalizedError(apiErrorMsg(err, 'nbDeleteDocErr'));
+    }
+  };
   useEffect(() => {
-    if (chatOpen) window.scrollTo(0, 0);
-  }, [chatOpen]);
-  /* Analisis (BUG 2026-10-25): while the in-place chat is open the analysis
+    if (activeTool !== 'preview') window.scrollTo(0, 0);
+  }, [activeTool]);
+  /* Analisis (BUG 2026-10-25): while an in-place tool is open the analysis
      section is NOT in the DOM, so the plain scrollIntoView dead-ended. When
-     the chat is open, close it first and scroll once the document column has
-     re-rendered (two frames — one for the state commit, one for layout). */
+     chat or editor is open, return to preview first and scroll once the
+     document column has re-rendered (two frames — one for the state commit,
+     one for layout). */
   const scrollToAnalysis = () => {
     const scroll = () => {
       document.querySelector('.nws-analysis')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    if (!chatOpen) {
+    if (activeTool === 'preview') {
       scroll();
       return;
     }
-    setChatOpen(false);
+    setActiveTool('preview');
     requestAnimationFrame(() => requestAnimationFrame(scroll));
   };
 
@@ -109,21 +168,44 @@ export default function PenggunaWorkspace() {
     return () => { cancelled = true; };
   }, [reportId]);
 
-  /* Stored source file → blob URL (base64 JSON), same decode flow as the
-     notebook preview; non-PDF keeps the summary-paper fallback. */
+  /* Stored source file → blob URL / buffer (base64 JSON) for PDF and DOCX */
   useEffect(() => {
-    if (!detail || extOf(detail.filename) !== 'pdf') return;
+    const ext = extOf(detail?.filename || '');
+    if (!detail || (ext !== 'pdf' && ext !== 'docx' && ext !== 'doc')) {
+      setSrcPreview({ state: 'unavailable', url: null });
+      return;
+    }
     let cancelled = false;
     (async () => {
-      setSrcPreview({ state: 'loading', url: null });
+      setSrcPreview({ state: 'loading', url: null, fileType: ext === 'pdf' ? 'pdf' : 'docx' });
       try {
         const res = await api.get(`/api/compliance-history/${reportId}/file`);
         if (cancelled) return;
         const binary = atob(res.data.data);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-        setSrcPreview({ state: 'ready', url });
+
+        if (ext === 'docx' || ext === 'doc') {
+          const blob = new Blob([bytes], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          const url = URL.createObjectURL(blob);
+          setSrcPreview({
+            state: 'ready',
+            url,
+            rawBuffer: bytes.buffer,
+            fileType: 'docx',
+          });
+        } else {
+          const blob = new Blob([bytes], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+          setSrcPreview({
+            state: 'ready',
+            url,
+            rawBuffer: bytes.buffer,
+            fileType: 'pdf',
+          });
+        }
       } catch {
         if (!cancelled) setSrcPreview({ state: 'unavailable', url: null });
       }
@@ -140,6 +222,7 @@ export default function PenggunaWorkspace() {
   const summary = detail?.results?.summary ?? null;
   const pasalResults = detail?.results?.results ?? null;
   const fromExt = detail ? extOf(detail.filename) : '';
+  const isToolFullView = activeTool === 'chat' || activeTool === 'editor';
 
   return (
     <PenggunaShell
@@ -150,9 +233,9 @@ export default function PenggunaWorkspace() {
           : []),
         ...(detail ? [{ label: detail.filename }] : []),
       ]}
-      /* The in-place chat is an app-like full-height view: drop the footer so
-         it owns the viewport remainder (same rule as the /opinion page). */
-      footer={!chatOpen}
+      /* The in-place chat and editor are app-like full-height views: drop the
+         footer so they own the viewport remainder (same rule as /opinion). */
+      footer={!isToolFullView}
     >
       <main className="nws-main">
         {isLoading ? (
@@ -168,9 +251,9 @@ export default function PenggunaWorkspace() {
           </div>
         ) : (
           <div className="nws-grid">
-            {/* ── left: document card + tools (STAYS MOUNTED while the chat is
-                open — the Chatbot / Analisis tools and the notebook back link
-                remain visible and usable; the Chatbot tool becomes the exit). ── */}
+            {/* ── left: document card + tools (STAYS MOUNTED while chat or
+                editor is open — the Chatbot / Analysis / Editor tools and the
+                notebook back link remain visible and usable). ── */}
             <aside className="nws-side">
               {/* Back to the OWNING notebook (grouped notebooks: the
                   document lives in that notebook's list; the detail
@@ -191,10 +274,10 @@ export default function PenggunaWorkspace() {
                 <button
                   className="nws-tool"
                   type="button"
-                  onClick={() => setChatOpen((o) => !o)}
+                  onClick={() => setActiveTool((m) => (m === 'chat' ? 'preview' : 'chat'))}
                   /* Toggled ON = the chat view is open INSIDE this page;
                      pressing it again returns to the document. */
-                  aria-pressed={chatOpen}
+                  aria-pressed={activeTool === 'chat'}
                 >
                   <span className="nws-tool-icon" aria-hidden="true"><Bot size={17} /></span>
                   <span className="nws-tool-copy">
@@ -211,6 +294,19 @@ export default function PenggunaWorkspace() {
                   </span>
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
+                <button
+                  className="nws-tool"
+                  type="button"
+                  onClick={() => setActiveTool((m) => (m === 'editor' ? 'preview' : 'editor'))}
+                  aria-pressed={activeTool === 'editor'}
+                >
+                  <span className="nws-tool-icon" aria-hidden="true"><FileEdit size={17} /></span>
+                  <span className="nws-tool-copy">
+                    <strong>{t.wsToolEditor}</strong>
+                    <small>{t.wsToolEditorSub}</small>
+                  </span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </button>
               </nav>
               <div className="nws-ctx">
                 <CheckCircle2 size={15} aria-hidden="true" />
@@ -219,9 +315,9 @@ export default function PenggunaWorkspace() {
             </aside>
 
             {/* ── main: either the document (hero + PDF viewer + embedded
-                analysis) or the in-place chat view on the SAME path ── */}
-            <section className={"nws-body" + (chatOpen ? " nws-body--chat" : "")}>
-              {chatOpen ? (
+                analysis), the in-place chat view, or the live document editor ── */}
+            <section className={'nws-body' + (isToolFullView ? ' nws-body--chat' : '')}>
+              {activeTool === 'chat' ? (
                 /* In-place chat view (same path, no navigation): the full
                    Legal Opinion module; the tools rail on the left stays. */
                 <div className="nws-chatview">
@@ -230,7 +326,24 @@ export default function PenggunaWorkspace() {
                         history under `doc:{reportId}`, so every document's
                         workspace owns an isolated conversation list — the
                         shared /opinion history never leaks in here. */}
-                    <LegalOpinion scope={`doc:${reportId}`} />
+                    <LegalOpinion
+                      scope={`doc:${reportId}`}
+                      reportId={reportId}
+                      documentTitle={detail.filename}
+                    />
+                  </Suspense>
+                </div>
+              ) : activeTool === 'editor' ? (
+                <div className="nws-chatview">
+                  <Suspense fallback={<div className="nws-chatload"><LoadingOrb label={t.homeLoading} /></div>}>
+                    <DocumentEditor
+                      reportId={reportId}
+                      filename={detail.filename}
+                      summary={summary}
+                      pasalResults={pasalResults}
+                      pdfPreviewUrl={srcPreview.url}
+                      onBackToPreview={() => setActiveTool('preview')}
+                    />
                   </Suspense>
                 </div>
               ) : (
@@ -245,25 +358,61 @@ export default function PenggunaWorkspace() {
                 <span className="nws-ready"><CheckCircle2 size={14} aria-hidden="true" /> {t.wsReady}</span>
               </div>
 
-              <div className="nws-pdfwrap">
+              <div className="nws-pdfwrap" ref={docViewerRef}>
                 <div className="nws-pdfhead">
                   <div>
                     <strong>{t.wsPdfPreview}</strong>
                     <span>{formatDate(detail.created_at)}</span>
                   </div>
-                  {srcPreview.state === 'ready' && srcPreview.url && (
-                    <a className="nws-open" href={srcPreview.url} target="_blank" rel="noreferrer" title={t.wsOpenTab} aria-label={t.wsOpenTab}>
-                      <ArrowUpRight size={17} aria-hidden="true" />
-                    </a>
-                  )}
+                  <div className="nws-pdfhead-actions">
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--primary"
+                      onClick={() => setActiveTool('editor')}
+                    >
+                      <FileEdit size={15} aria-hidden="true" /> {t.wsToolEditor}
+                    </button>
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--ghost"
+                      onClick={() => setRenameOpen(true)}
+                      title={t.nbRenameDoc}
+                      aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
+                    >
+                      <Pencil size={15} aria-hidden="true" /> {t.nbRenameDoc}
+                    </button>
+                    <button
+                      type="button"
+                      className="nb-btn nb-btn--danger"
+                      onClick={() => setDeleteOpen(true)}
+                      title={t.nbDeleteDoc}
+                      aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
+                    >
+                      <Trash2 size={15} aria-hidden="true" /> {t.nbDeleteDoc}
+                    </button>
+                    {srcPreview.state === 'ready' && srcPreview.url && (
+                      <a className="nws-open" href={srcPreview.url} target="_blank" rel="noreferrer" title={t.wsOpenTab} aria-label={t.wsOpenTab}>
+                        <ArrowUpRight size={17} aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
                 </div>
-                {srcPreview.state === 'ready' && srcPreview.url ? (
+                {srcPreview.state === 'ready' ? (
                   <>
                     <div className="nws-pdfbar">
-                      <span className="nws-pdfbar-left"><FileText size={14} aria-hidden="true" /> {t.wsPdfViewer}</span>
-                      <span>{t.wsPageRange}</span>
+                      <span className="nws-pdfbar-left">
+                        <FileText size={14} aria-hidden="true" />{' '}
+                        {srcPreview.fileType === 'docx' ? 'DOCX Viewer' : t.wsPdfViewer}
+                      </span>
+                      <span>{srcPreview.fileType === 'docx' ? 'Pratinjau Dokumen' : t.wsPageRange}</span>
                     </div>
-                    <iframe className="nws-frame" src={srcPreview.url} title={`${t.wsPdfViewer}: ${detail.filename}`} />
+                    {srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
+                      <div className="nws-frame nws-frame--docx">
+                        <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} targetHighlight={pinTarget} />
+                      </div>
+                    ) : srcPreview.url ? (
+                      <iframe className="nws-frame" src={srcPreview.url} title={`${t.wsPdfViewer}: ${detail.filename}`} />
+                    ) : null}
                   </>
                 ) : srcPreview.state === 'loading' ? (
                   <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
@@ -296,6 +445,7 @@ export default function PenggunaWorkspace() {
                       summary={summary}
                       results={pasalResults}
                       headerActions={null}
+                      onPinClause={handlePinClause}
                     />
                   </div>
                 ) : (
@@ -308,22 +458,37 @@ export default function PenggunaWorkspace() {
           </div>
         )}
 
-        {/* Mobile bottom dock (≤680px only, CSS-gated): the two document
+        {/* Mobile bottom dock (≤680px only, CSS-gated): the three document
             tools stay thumb-reachable without scrolling to the side rail.
-            Hidden while the chat view is open — its composer owns the
-            bottom. Pressing Analisis here exits the chat first
-            (scrollToAnalysis handles that). */}
-        {!chatOpen && (
+            Hidden while the chat or editor view is open. */}
+        {!isToolFullView && (
           <div className="ph-dock">
-            <button className="ph-dock-pill" type="button" onClick={() => setChatOpen(true)}>
+            <button className="ph-dock-pill" type="button" onClick={() => setActiveTool('chat')}>
               <Bot size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolChat}</span>
             </button>
             <button className="ph-dock-pill ph-dock-pill--primary" type="button" onClick={scrollToAnalysis}>
               <ChartPie size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolAnalysis}</span>
             </button>
+            <button className="ph-dock-pill" type="button" onClick={() => setActiveTool('editor')}>
+              <FileEdit size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolEditor}</span>
+            </button>
           </div>
         )}
       </main>
+      {renameOpen && detail && (
+        <RenameDialog
+          filename={detail.filename}
+          onClose={() => setRenameOpen(false)}
+          onRename={handleRename}
+        />
+      )}
+      {deleteOpen && detail && (
+        <DeleteConfirmDialog
+          filename={detail.filename}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={handleDelete}
+        />
+      )}
     </PenggunaShell>
   );
 }

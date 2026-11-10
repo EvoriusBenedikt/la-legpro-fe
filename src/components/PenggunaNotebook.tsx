@@ -107,7 +107,7 @@ export default function PenggunaNotebook() {
       if (detail && detail.id === renameTarget.id) {
         setDetail((prev) => (prev ? { ...prev, filename: cleanName } : null));
       }
-      notify('success', { key: 'nbRenameToast', params: { filename: cleanName } }, 6000);
+      notify('success', { key: 'nbRenameToast', params: { name: cleanName, filename: cleanName } }, 6000);
     } catch (err) {
       throw new LocalizedError(apiErrorMsg(err, 'nbRenameErr'));
     }
@@ -129,7 +129,7 @@ export default function PenggunaNotebook() {
         }
         return remaining;
       });
-      notify('success', { key: 'nbDeleteDocToast', params: { filename: targetName } }, 6000);
+      notify('success', { key: 'nbDeleteDocToast', params: { name: targetName, filename: targetName } }, 6000);
     } catch (err) {
       throw new LocalizedError(apiErrorMsg(err, 'nbDeleteDocErr'));
     }

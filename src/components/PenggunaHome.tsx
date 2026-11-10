@@ -53,12 +53,12 @@ interface NotebookRow extends ComplianceHistoryRow {
 
 /* Cover art palette with matching ambient card tints. */
 const COVERS = [
-  { cls: 'cover-indigo', tint: 'ph-tint-indigo', glyph: '⇄', accent: '#6f5ec7' },
-  { cls: 'cover-coral', tint: 'ph-tint-coral', glyph: '◈', accent: '#c08277' },
-  { cls: 'cover-forest', tint: 'ph-tint-forest', glyph: '⌁', accent: '#3f9079' },
-  { cls: 'cover-sand', tint: 'ph-tint-sand', glyph: '▦', accent: '#caa15c' },
-  { cls: 'cover-violet', tint: 'ph-tint-violet', glyph: '◒', accent: '#7a57c4' },
-  { cls: 'cover-teal', tint: 'ph-tint-teal', glyph: '◇', accent: '#2f8a94' },
+  { cls: 'cover-indigo', tint: 'ph-tint-indigo', accent: '#6f5ec7' },
+  { cls: 'cover-coral', tint: 'ph-tint-coral', accent: '#c08277' },
+  { cls: 'cover-forest', tint: 'ph-tint-forest', accent: '#3f9079' },
+  { cls: 'cover-sand', tint: 'ph-tint-sand', accent: '#caa15c' },
+  { cls: 'cover-violet', tint: 'ph-tint-violet', accent: '#7a57c4' },
+  { cls: 'cover-teal', tint: 'ph-tint-teal', accent: '#2f8a94' },
 ] as const;
 
 function coverFor(id: string) {
@@ -413,7 +413,7 @@ export default function PenggunaHome() {
                                 </div>
                                 {doc.document_count > 1 && (
                                   <span className="ph-stack-count-badge" title={secondaryTitle}>
-                                    {fill(t.homeMoreFiles, { n: formatNumber(doc.document_count - 1) })}
+                                    {fill(t.homeMoreFiles, { count: formatNumber(doc.document_count - 1), n: formatNumber(doc.document_count - 1) })}
                                   </span>
                                 )}
                               </div>
