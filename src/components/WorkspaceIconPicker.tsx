@@ -96,6 +96,9 @@ export function WorkspaceIconPicker({
           className="ws-icon-picker-search-input"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
           placeholder={t.wsIconPickerSearch}
           disabled={disabled}
           aria-label={t.wsIconPickerSearch}
@@ -105,7 +108,7 @@ export function WorkspaceIconPicker({
             type="button"
             className="ws-icon-picker-search-clear"
             onClick={() => setSearch('')}
-            aria-label="Clear search"
+            aria-label={t.cmSearchClear}
             disabled={disabled}
           >
             <X size={12} aria-hidden="true" />
