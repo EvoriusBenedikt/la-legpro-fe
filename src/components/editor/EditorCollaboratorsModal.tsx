@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { UserPlus, X, Trash2, Shield, Circle, Loader2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { UserPlus, X, Trash2, Shield, Loader2 } from 'lucide-react';
 import api from '../../services/api';
 import { useStrings } from '../../i18n';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { getAuthorColor } from './authorColors';
 
 export interface CollaboratorItem {
@@ -39,8 +41,12 @@ export default function EditorCollaboratorsModal({
   onClose,
 }: EditorCollaboratorsModalProps) {
   const t = useStrings();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogA11y(true, onClose, dialogRef);
+
   const [identifier, setIdentifier] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -72,16 +78,14 @@ export default function EditorCollaboratorsModal({
     }
   };
 
-  const handleRemove = async (userId: string, username: string) => {
-    if (!confirm(`Hapus akses kolaborator "${username}" dari ruang kerja ini?`)) {
-      return;
-    }
+  const executeRemove = async (userId: string) => {
     setRemovingId(userId);
     setErrorMsg(null);
     try {
       await api.delete(`/api/contracts/${reportId}/collaborators/${userId}`);
       const next = collaborators.filter((c) => c.user_id !== userId);
       onUpdated(next);
+      setConfirmingRemoveId(null);
     } catch (err: any) {
       const detail = err?.response?.data?.detail || 'Gagal menghapus kolaborator';
       setErrorMsg(detail);
@@ -90,61 +94,73 @@ export default function EditorCollaboratorsModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-      onClick={(e) => {
+      className="modal-overlay"
+      onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      role="dialog"
-      aria-modal="true"
     >
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        ref={dialogRef}
+        className="ed-collab-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ed-collab-modal-title"
+        tabIndex={-1}
+      >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="ed-collab-modal-head">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <UserPlus className="w-5 h-5 text-indigo-600" />
-              {t.edShareTitle || 'Kolaborator Dokumen'}
+            <h2 id="ed-collab-modal-title" className="ed-collab-modal-title">
+              <UserPlus size={18} className="text-indigo-600 shrink-0" aria-hidden="true" />
+              <span>{t.edShareTitle || 'Kolaborator Dokumen'}</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Kelola kolaborator dan pantau aktivitas pengguna di ruang kerja ini.
+            <p className="ed-collab-modal-subtitle">
+              Kelola akses kolaborator dan pantau aktivitas pengguna di ruang kerja ini.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            className="ed-comment-icon-btn"
             aria-label="Tutup"
+            title="Tutup (Esc)"
           >
-            <X className="w-5 h-5" />
+            <X size={16} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="ed-collab-modal-body">
           {/* Invite form (Owner only) */}
           {isOwner && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
+              <label htmlFor="ed-collab-invite-input" className="ed-collab-label">
                 Undang Pengguna Baru
               </label>
-              <form onSubmit={handleInvite} className="flex gap-2">
+              <form onSubmit={handleInvite} className="ed-collab-invite-form">
                 <input
+                  id="ed-collab-invite-input"
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder={t.edInvitePlaceholder || 'Masukkan email, username, atau ID pengguna...'}
-                  className="flex-1 px-3.5 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-600 transition"
+                  className="ed-collab-input"
                   disabled={isSubmitting}
+                  autoFocus
                 />
                 <button
                   type="submit"
                   disabled={isSubmitting || !identifier.trim()}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg shadow-sm transition flex items-center gap-1.5"
+                  className="ed-collab-submit-btn"
                 >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                  {t.edInviteBtn || 'Undang'}
+                  {isSubmitting ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <UserPlus size={14} />
+                  )}
+                  <span>{t.edInviteBtn || 'Undang'}</span>
                 </button>
               </form>
             </div>
@@ -152,58 +168,58 @@ export default function EditorCollaboratorsModal({
 
           {/* Feedback banners */}
           {errorMsg && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center justify-between">
+            <div className="ed-collab-alert ed-collab-alert--error" role="alert">
               <span>{errorMsg}</span>
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="text-red-500 hover:text-red-700 ml-2"
+                className="ed-comment-icon-btn ed-comment-icon-btn--danger"
+                aria-label="Tutup pesan error"
               >
-                <X className="w-3.5 h-3.5" />
+                <X size={13} />
               </button>
             </div>
           )}
           {successMsg && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-lg flex items-center justify-between">
+            <div className="ed-collab-alert ed-collab-alert--success" role="status">
               <span>{successMsg}</span>
               <button
                 type="button"
                 onClick={() => setSuccessMsg(null)}
-                className="text-emerald-500 hover:text-emerald-700 ml-2"
+                className="ed-comment-icon-btn"
+                aria-label="Tutup pesan sukses"
               >
-                <X className="w-3.5 h-3.5" />
+                <X size={13} />
               </button>
             </div>
           )}
 
           {/* Collaborator List */}
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
+            <div className="flex items-center justify-between mb-2">
+              <span className="ed-collab-label" style={{ margin: 0 }}>
                 Pengguna di Ruang Kerja ({collaborators.length})
               </span>
-              <span className="text-[11px] text-slate-400">
-                Warna sorotan otomatis dialokasikan
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                Warna sorotan dialokasikan otomatis
               </span>
             </div>
 
-            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 overflow-hidden">
+            <div className="ed-collab-list">
               {collaborators.map((c) => {
                 const theme = getAuthorColor(c.color_index, c.username);
                 const presence = activePresence.find((p) => p.user_id === c.user_id);
                 const isOnline = Boolean(presence);
                 const isTyping = Boolean(presence?.is_typing);
                 const initials = (c.username || 'U').slice(0, 2).toUpperCase();
+                const isConfirming = confirmingRemoveId === c.user_id;
 
                 return (
-                  <div
-                    key={c.user_id}
-                    className="p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div key={c.user_id} className="ed-collab-row">
+                    <div className="ed-collab-row-left">
                       {/* Avatar with author color */}
                       <div
-                        className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shrink-0 relative"
+                        className="ed-collab-avatar"
                         style={{
                           backgroundColor: theme.badgeBg,
                           color: theme.text,
@@ -214,8 +230,10 @@ export default function EditorCollaboratorsModal({
                         {/* Live indicator dot */}
                         {isOnline && (
                           <span
-                            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
-                              isTyping ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'
+                            className={`ed-collab-presence-dot ${
+                              isTyping
+                                ? 'ed-collab-presence-dot--typing'
+                                : 'ed-collab-presence-dot--online'
                             }`}
                             title={isTyping ? 'Sedang mengetik...' : 'Online'}
                           />
@@ -223,39 +241,49 @@ export default function EditorCollaboratorsModal({
                       </div>
 
                       {/* Info */}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-sm text-slate-900 truncate">
-                            {c.username}
-                          </span>
+                      <div className="ed-collab-user-info">
+                        <div className="ed-collab-name-row">
+                          <span className="ed-collab-name">{c.username}</span>
                           {c.is_owner ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                              <Shield className="w-3 h-3" />
-                              {t.edOwnerBadge || 'Pemilik'}
+                            <span className="ed-collab-role-pill ed-collab-role-pill--owner">
+                              <Shield size={10} />
+                              <span>{t.edOwnerBadge || 'Pemilik'}</span>
                             </span>
                           ) : (
                             <span
-                              className="text-[11px] font-medium px-2 py-0.5 rounded-full"
+                              className="ed-collab-role-pill ed-collab-role-pill--editor"
                               style={{
                                 backgroundColor: theme.bg,
                                 color: theme.text,
-                                border: `1px solid ${theme.border}40`,
+                                borderColor: `${theme.border}40`,
                               }}
                             >
                               Editor
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                          <span className="truncate">{c.email || 'Tanpa email'}</span>
+                        <div className="ed-collab-meta">
+                          <span className="ed-collab-meta-email">
+                            {c.email || 'Tanpa email'}
+                          </span>
                           {isOnline && (
                             <>
                               <span>•</span>
-                              <span className="text-emerald-600 font-medium flex items-center gap-1">
-                                <Circle className="w-2 h-2 fill-emerald-500 text-emerald-500" />
-                                {isTyping
-                                  ? `Sedang mengedit ${presence?.active_clause || 'dokumen'}...`
-                                  : 'Online'}
+                              <span className="ed-collab-meta-status">
+                                <span
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: '50%',
+                                    backgroundColor: '#10b981',
+                                    display: 'inline-block',
+                                  }}
+                                />
+                                <span>
+                                  {isTyping
+                                    ? `Sedang mengedit ${presence?.active_clause || 'dokumen'}...`
+                                    : 'Online'}
+                                </span>
                               </span>
                             </>
                           )}
@@ -263,23 +291,44 @@ export default function EditorCollaboratorsModal({
                       </div>
                     </div>
 
-                    {/* Actions */}
-                    <div>
+                    {/* Actions / Inline Remove Confirmation */}
+                    <div className="ed-collab-actions">
                       {isOwner && !c.is_owner && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemove(c.user_id, c.username)}
-                          disabled={removingId === c.user_id}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                          title={t.edCollaboratorRemove || 'Hapus akses'}
-                          aria-label={`Hapus ${c.username}`}
-                        >
-                          {removingId === c.user_id ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-red-600" />
-                          ) : (
-                            <Trash2 className="w-4 h-4" />
-                          )}
-                        </button>
+                        isConfirming ? (
+                          <div className="ed-collab-confirm-inline">
+                            <span style={{ color: 'var(--danger-text)' }}>Hapus?</span>
+                            <button
+                              type="button"
+                              onClick={() => void executeRemove(c.user_id)}
+                              disabled={removingId === c.user_id}
+                              className="ed-collab-confirm-btn ed-collab-confirm-btn--danger"
+                            >
+                              {removingId === c.user_id ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                'Ya'
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingRemoveId(null)}
+                              disabled={removingId === c.user_id}
+                              className="ed-collab-confirm-btn ed-collab-confirm-btn--cancel"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingRemoveId(c.user_id)}
+                            className="ed-collab-remove-btn"
+                            title={t.edCollaboratorRemove || 'Hapus akses kolaborator'}
+                            aria-label={`Hapus ${c.username}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
@@ -290,17 +339,27 @@ export default function EditorCollaboratorsModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+        <div className="ed-collab-modal-foot">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 text-sm font-medium rounded-lg border border-slate-300 shadow-sm transition"
+            className="ed-btn ed-btn--secondary"
+            style={{
+              padding: '6px 14px',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-color)',
+              background: 'var(--bg-card)',
+              color: 'var(--text-primary)',
+              cursor: 'pointer',
+            }}
           >
             Tutup
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
-

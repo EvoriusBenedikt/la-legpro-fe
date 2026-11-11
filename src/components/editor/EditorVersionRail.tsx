@@ -5,8 +5,8 @@ import {
   Save,
   Sparkles,
   Users,
-  CheckCheck,
-  XCircle,
+  Check,
+  X,
   Clock,
   ChevronDown,
   ChevronRight,
@@ -75,6 +75,7 @@ export default function EditorVersionRail({
   const [activeAuthorFilter, setActiveAuthorFilter] = useState<string>('all');
   const [versionNote, setVersionNote] = useState('');
   const [isSavingVersion, setIsSavingVersion] = useState(false);
+  const [confirmingBakeClean, setConfirmingBakeClean] = useState(false);
   const [isBakingClean, setIsBakingClean] = useState(false);
   const [restoringVersionId, setRestoringVersionId] = useState<string | null>(null);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
@@ -113,19 +114,12 @@ export default function EditorVersionRail({
     }
   };
 
-  const handleBakeClean = async () => {
+  const handleExecuteBakeClean = async () => {
     if (!onBakeCleanVersion) return;
-    if (
-      !confirm(
-        t.edCleanHighlightsConfirm ||
-          'Apakah Anda ingin membersihkan sorotan warna dan membakukan dokumen sebagai versi baru?',
-      )
-    ) {
-      return;
-    }
     setIsBakingClean(true);
     try {
       await onBakeCleanVersion();
+      setConfirmingBakeClean(false);
     } finally {
       setIsBakingClean(false);
     }
@@ -141,62 +135,66 @@ export default function EditorVersionRail({
     }
   };
 
+  const nextVersionNum = (versions[0]?.version_number ?? 0) + 1;
+
   return (
-    <div className="ed-version-rail flex flex-col h-full bg-slate-50/50">
+    <div className="ed-version-rail">
       {/* 1. Collaborators Legend Strip */}
-      <div className="p-3 bg-white border-b border-slate-200">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-            <Users className="w-3.5 h-3.5 text-indigo-600" />
+      <div className="ed-ver-box">
+        <div className="ed-ver-box-head">
+          <div className="ed-ver-box-title">
+            <Users size={14} className="text-indigo-600 shrink-0" aria-hidden="true" />
             <span>Kolaborator & Warna</span>
           </div>
           <button
             type="button"
             onClick={onOpenCollaboratorsModal}
-            className="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium hover:underline flex items-center gap-1"
+            className="ed-ver-link-btn"
           >
             {isOwner ? '+ Undang / Kelola' : 'Lihat Semua'}
           </button>
         </div>
 
         {/* Horizontal scrollable pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+        <div className="ed-ver-collab-chips">
           {collaborators.map((c) => {
             const theme = getAuthorColor(c.color_index, c.username);
             const isOnline = activePresence.some((p) => p.user_id === c.user_id);
             const isTyping = activePresence.some(
-              (p) => p.user_id === c.user_id && p.is_typing,
+              (p) => p.user_id === c.user_id && p.is_typing
             );
             return (
               <div
                 key={c.user_id}
-                className="flex items-center gap-1.5 px-2 py-1 rounded-full text-xs shrink-0 border"
+                className="ed-ver-collab-chip"
                 style={{
                   backgroundColor: theme.bg,
                   borderColor: `${theme.border}40`,
                   color: theme.text,
                 }}
                 title={`${c.username} (${c.is_owner ? 'Pemilik' : 'Editor'})${
-                  isTyping ? ' - Sedang mengetik' : isOnline ? ' - Online' : ''
+                  isTyping ? ' - Sedang mengetik...' : isOnline ? ' - Online' : ''
                 }`}
               >
                 <span
-                  className="w-2 h-2 rounded-full relative shrink-0"
+                  className="ed-ver-chip-dot"
                   style={{ backgroundColor: theme.dot }}
                 >
                   {isOnline && (
                     <span
-                      className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full border border-white ${
-                        isTyping ? 'bg-amber-400 animate-ping' : 'bg-emerald-500'
+                      className={`ed-ver-chip-ping ${
+                        isTyping
+                          ? 'ed-ver-chip-ping--typing'
+                          : 'ed-ver-chip-ping--online'
                       }`}
                     />
                   )}
                 </span>
-                <span className="font-medium max-w-[85px] truncate">
+                <span style={{ maxWidth: 85, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {c.username}
                 </span>
                 {c.is_owner && (
-                  <span className="text-[10px] font-bold opacity-75">★</span>
+                  <span style={{ fontSize: '0.65rem', fontWeight: 700, opacity: 0.8 }}>★</span>
                 )}
               </div>
             );
@@ -205,340 +203,413 @@ export default function EditorVersionRail({
       </div>
 
       {/* 2. Save New Version Box */}
-      <div className="p-3 bg-white border-b border-slate-200 shadow-sm">
-        <form onSubmit={handleSave} className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-              <History className="w-3.5 h-3.5 text-slate-500" />
-              {t.edSaveVersionBtn || 'Simpan Versi'}
-            </span>
-            <span className="text-[11px] text-slate-400">
-              v{(versions[0]?.version_number ?? 0) + 1}
-            </span>
+      <div className="ed-ver-box">
+        <div className="ed-ver-box-head">
+          <div className="ed-ver-box-title">
+            <History size={14} style={{ color: 'var(--text-secondary)' }} aria-hidden="true" />
+            <span>{t.edSaveVersionBtn || 'Simpan Snapshot Versi'}</span>
           </div>
+          <span className="ed-ver-count-pill">v{nextVersionNum}</span>
+        </div>
 
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              value={versionNote}
-              onChange={(e) => setVersionNote(e.target.value)}
-              placeholder={
-                t.edVersionTitlePlaceholder ||
-                'Catatan versi (mis. Revisi Klausul 3)...'
-              }
-              className="flex-1 px-2.5 py-1.5 text-xs rounded-md border border-slate-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-600 transition"
-              disabled={isSavingVersion || isBakingClean}
-            />
-            <button
-              type="submit"
-              disabled={isSavingVersion || isBakingClean}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium rounded-md shadow-sm transition flex items-center gap-1 shrink-0"
-            >
-              {isSavingVersion ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5" />
-              )}
-              <span>Simpan</span>
-            </button>
-          </div>
-
-          {/* Clean / Bake version button (Owner only, when changes exist) */}
-          {isOwner && trackedChanges.length > 0 && onBakeCleanVersion && (
-            <button
-              type="button"
-              onClick={handleBakeClean}
-              disabled={isBakingClean || isSavingVersion}
-              className="w-full mt-1.5 py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-md text-[11px] font-medium transition flex items-center justify-center gap-1.5"
-            >
-              {isBakingClean ? (
-                <Loader2 className="w-3 h-3 animate-spin text-emerald-700" />
-              ) : (
-                <Sparkles className="w-3 h-3 text-emerald-600" />
-              )}
-              <span>{t.edCleanHighlightsBtn || 'Bersihkan Sorotan & Buat Versi Baku'}</span>
-            </button>
-          )}
+        <form onSubmit={handleSave} className="ed-ver-save-row">
+          <input
+            type="text"
+            value={versionNote}
+            onChange={(e) => setVersionNote(e.target.value)}
+            placeholder={
+              t.edVersionTitlePlaceholder ||
+              'Catatan versi (mis. Revisi Klausul 3)...'
+            }
+            className="ed-ver-input"
+            disabled={isSavingVersion || isBakingClean}
+          />
+          <button
+            type="submit"
+            disabled={isSavingVersion || isBakingClean}
+            className="ed-ver-save-btn"
+          >
+            {isSavingVersion ? (
+              <Loader2 size={13} className="animate-spin" />
+            ) : (
+              <Save size={13} />
+            )}
+            <span>Simpan</span>
+          </button>
         </form>
-      </div>
 
-      {/* Scrollable sections */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-5">
-        {/* SECTION 1: Current Highlighted Edits */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <div>
-              <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                <span>{t.edLiveEditsHeading || 'Sorotan Edit Saat Ini'}</span>
-                <span className="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded-full text-[10px] font-bold">
-                  {trackedChanges.length}
-                </span>
-              </h3>
-            </div>
-            {trackedChanges.length > 0 && (
-              <div className="flex items-center gap-1">
+        {/* Clean / Bake version button (Owner only, when changes exist) */}
+        {isOwner && trackedChanges.length > 0 && onBakeCleanVersion && (
+          confirmingBakeClean ? (
+            <div className="ed-ver-bake-confirm">
+              <span style={{ fontWeight: 550 }}>Bakukan semua sorotan?</span>
+              <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
-                  onClick={onAcceptAll}
-                  className="px-2 py-0.5 text-[11px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-200 transition flex items-center gap-1"
-                  title={t.edAcceptAll || 'Terima Semua'}
+                  onClick={() => void handleExecuteBakeClean()}
+                  disabled={isBakingClean}
+                  className="ed-collab-confirm-btn"
+                  style={{
+                    background: '#10b981',
+                    color: '#ffffff',
+                    border: '1px solid #059669',
+                  }}
                 >
-                  <CheckCheck className="w-3 h-3" />
-                  <span>Terima Semua</span>
+                  {isBakingClean ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    'Ya, Bakukan'
+                  )}
                 </button>
                 <button
                   type="button"
-                  onClick={onRejectAll}
-                  className="px-2 py-0.5 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded border border-red-200 transition flex items-center gap-1"
-                  title={t.edRejectAll || 'Tolak Semua'}
+                  onClick={() => setConfirmingBakeClean(false)}
+                  disabled={isBakingClean}
+                  className="ed-collab-confirm-btn ed-collab-confirm-btn--cancel"
                 >
-                  <XCircle className="w-3 h-3" />
-                  <span>Tolak</span>
+                  Batal
                 </button>
               </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingBakeClean(true)}
+              disabled={isBakingClean || isSavingVersion}
+              className="ed-ver-bake-btn"
+            >
+              <Sparkles size={13} />
+              <span>{t.edCleanHighlightsBtn || 'Bersihkan Sorotan & Buat Versi Baku'}</span>
+            </button>
+          )
+        )}
+      </div>
 
-          {/* Author filter pills */}
-          {changeAuthors.length > 1 && (
-            <div className="flex items-center gap-1 mb-2.5 overflow-x-auto pb-1 scrollbar-none">
+      {/* 3. Section 1: Live Highlighted Edits */}
+      <div className="ed-ver-section">
+        <div className="ed-ver-section-head">
+          <div className="ed-ver-section-title">
+            <span>{t.edLiveEditsHeading || 'Sorotan Edit Saat Ini'}</span>
+            <span className="ed-ver-count-pill">{trackedChanges.length}</span>
+          </div>
+          {trackedChanges.length > 0 && (
+            <div style={{ display: 'flex', gap: 4 }}>
               <button
                 type="button"
-                onClick={() => setActiveAuthorFilter('all')}
-                className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition shrink-0 ${
-                  activeAuthorFilter === 'all'
-                    ? 'bg-slate-800 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                onClick={onAcceptAll}
+                className="ed-bulk-btn ed-bulk-btn--accept"
+                title={t.edAcceptAll || 'Terima Semua Perubahan'}
               >
-                Semua ({trackedChanges.length})
+                <Check size={12} aria-hidden="true" />
+                <span>Terima Semua</span>
               </button>
-              {changeAuthors.map((a) => {
-                const theme = getAuthorColor(a.colorIndex, a.author);
-                const isActive = activeAuthorFilter === a.author;
-                return (
-                  <button
-                    key={a.author}
-                    type="button"
-                    onClick={() => setActiveAuthorFilter(a.author)}
-                    className="px-2 py-0.5 rounded-full text-[11px] font-medium transition shrink-0 flex items-center gap-1 border"
-                    style={{
-                      backgroundColor: isActive ? theme.border : theme.bg,
-                      color: isActive ? '#ffffff' : theme.text,
-                      borderColor: theme.border,
-                    }}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        backgroundColor: isActive ? '#ffffff' : theme.dot,
-                      }}
-                    />
-                    <span>{a.author}</span>
-                    <span className="opacity-80">({a.count})</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* List of changes */}
-          {filteredChanges.length === 0 ? (
-            <div className="p-4 bg-white rounded-lg border border-dashed border-slate-200 text-center">
-              <p className="text-xs text-slate-500">
-                {t.edEmptyChanges || 'Tidak ada perubahan tersorot saat ini.'}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-1">
-                {t.edAutoHighlightHint ||
-                  'Setiap ketikan atau revisi AI otomatis disorot sesuai warna pengguna.'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {filteredChanges.map((change) => (
-                <EditorSuggestionCard
-                  key={change.id}
-                  change={change}
-                  isActive={(activeChangeId ?? selectedChangeId) === change.id}
-                  onSelect={(id) => {
-                    setSelectedChangeId(id);
-                    if (onSelectChange) onSelectChange(id);
-                    if (onHighlightChangeInDoc) onHighlightChangeInDoc(id);
-                  }}
-                  onAccept={() => onAcceptChange(change)}
-                  onReject={() => onRejectChange(change)}
-                />
-              ))}
+              <button
+                type="button"
+                onClick={onRejectAll}
+                className="ed-bulk-btn ed-bulk-btn--reject"
+                title={t.edRejectAll || 'Tolak Semua Perubahan'}
+              >
+                <X size={12} aria-hidden="true" />
+                <span>Tolak</span>
+              </button>
             </div>
           )}
         </div>
 
-        {/* SECTION 2: Document Version History */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-slate-500" />
-              <span>{t.edVersionHistoryHeading || 'Riwayat Versi Dokumen'}</span>
-              <span className="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded-full text-[10px] font-bold">
-                {versions.length}
-              </span>
-            </h3>
+        {/* Author filter pills */}
+        {changeAuthors.length > 1 && (
+          <div className="ed-rec-filters" role="group" aria-label="Filter Penulis">
+            <button
+              type="button"
+              onClick={() => setActiveAuthorFilter('all')}
+              className="ed-filter-pill"
+              aria-pressed={activeAuthorFilter === 'all'}
+            >
+              Semua ({trackedChanges.length})
+            </button>
+            {changeAuthors.map((a) => {
+              const theme = getAuthorColor(a.colorIndex, a.author);
+              const isActive = activeAuthorFilter === a.author;
+              return (
+                <button
+                  key={a.author}
+                  type="button"
+                  onClick={() => setActiveAuthorFilter(a.author)}
+                  className="ed-filter-pill"
+                  aria-pressed={isActive}
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: theme.bg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        }
+                      : undefined
+                  }
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      backgroundColor: theme.dot,
+                      display: 'inline-block',
+                      marginRight: 4,
+                    }}
+                  />
+                  <span>{a.author}</span>
+                  <span style={{ opacity: 0.75, marginLeft: 3 }}>({a.count})</span>
+                </button>
+              );
+            })}
           </div>
+        )}
 
-          {isLoadingVersions ? (
-            <div className="p-4 flex items-center justify-center text-slate-400 text-xs gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
-              <span>Memuat riwayat versi...</span>
-            </div>
-          ) : versions.length === 0 ? (
-            <div className="p-4 bg-white rounded-lg border border-slate-200 text-center text-xs text-slate-500">
-              Belum ada snapshot versi tersimpan.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {versions.map((ver, idx) => {
-                const theme = getAuthorColor(ver.color_index, ver.author_name);
-                const isLatest = idx === 0;
-                const isExpanded = expandedVersionId === ver.id;
-                const isConfirming = confirmRestoreId === ver.id;
-                const isRestoring = restoringVersionId === ver.id;
+        {/* List of changes */}
+        {filteredChanges.length === 0 ? (
+          <div
+            style={{
+              padding: '16px',
+              border: '1px dashed var(--border-color)',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-card)',
+              textAlign: 'center',
+            }}
+          >
+            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {t.edEmptyChanges || 'Tidak ada perubahan tersorot saat ini.'}
+            </p>
+            <p
+              style={{
+                margin: '4px 0 0',
+                fontSize: '0.71rem',
+                color: 'var(--text-secondary)',
+                opacity: 0.8,
+              }}
+            >
+              {t.edAutoHighlightHint ||
+                'Setiap ketikan atau revisi AI otomatis disorot sesuai warna pengguna.'}
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {filteredChanges.map((change) => (
+              <EditorSuggestionCard
+                key={change.id}
+                change={change}
+                isActive={(activeChangeId ?? selectedChangeId) === change.id}
+                onSelect={(id) => {
+                  setSelectedChangeId(id);
+                  if (onSelectChange) onSelectChange(id);
+                  if (onHighlightChangeInDoc) onHighlightChangeInDoc(id);
+                }}
+                onAccept={() => onAcceptChange(change)}
+                onReject={() => onRejectChange(change)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
-                return (
-                  <div
-                    key={ver.id}
-                    className="p-3 bg-white rounded-lg border border-slate-200 shadow-xs hover:border-slate-300 transition-colors"
-                  >
-                    {/* Header */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          v{ver.version_number}
-                        </span>
-                        {isLatest && (
-                          <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 rounded border border-emerald-200">
-                            Terbaru
-                          </span>
+      {/* 4. Section 2: Document Version History */}
+      <div className="ed-ver-section">
+        <div className="ed-ver-section-head">
+          <div className="ed-ver-section-title">
+            <Clock size={14} style={{ color: 'var(--text-secondary)' }} aria-hidden="true" />
+            <span>{t.edVersionHistoryHeading || 'Riwayat Versi Dokumen'}</span>
+            <span className="ed-ver-count-pill">{versions.length}</span>
+          </div>
+        </div>
+
+        {isLoadingVersions ? (
+          <div
+            style={{
+              padding: '18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              fontSize: '0.77rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Loader2 size={15} className="animate-spin text-indigo-600" />
+            <span>Memuat riwayat versi...</span>
+          </div>
+        ) : versions.length === 0 ? (
+          <div
+            style={{
+              padding: '16px',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-card)',
+              textAlign: 'center',
+              fontSize: '0.78rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Belum ada snapshot versi tersimpan.
+          </div>
+        ) : (
+          <div className="ed-ver-timeline">
+            {versions.map((ver, idx) => {
+              const theme = getAuthorColor(ver.color_index, ver.author_name);
+              const isLatest = idx === 0;
+              const isExpanded = expandedVersionId === ver.id;
+              const isConfirming = confirmRestoreId === ver.id;
+              const isRestoring = restoringVersionId === ver.id;
+
+              return (
+                <div
+                  key={ver.id}
+                  className={'ed-ver-card' + (isLatest ? ' ed-ver-card--latest' : '')}
+                >
+                  {/* Header */}
+                  <div className="ed-ver-card-head">
+                    <div className="ed-ver-badge-row">
+                      <span className="ed-ver-badge">v{ver.version_number}</span>
+                      {isLatest && (
+                        <span className="ed-ver-latest-pill">Terbaru</span>
+                      )}
+                      <span className="ed-ver-title">
+                        {ver.title || `Versi ${ver.version_number}`}
+                      </span>
+                    </div>
+
+                    {/* Expand / collapse button */}
+                    {ver.changes && ver.changes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedVersionId(isExpanded ? null : ver.id)
+                        }
+                        className="ed-ver-expand-btn"
+                        title={isExpanded ? 'Tutup detail revisi' : 'Lihat detail revisi'}
+                        aria-expanded={isExpanded}
+                      >
+                        {isExpanded ? (
+                          <ChevronDown size={14} />
+                        ) : (
+                          <ChevronRight size={14} />
                         )}
-                        <span className="text-xs font-semibold text-slate-900 truncate max-w-[150px]">
-                          {ver.title || `Versi ${ver.version_number}`}
-                        </span>
-                      </div>
+                      </button>
+                    )}
+                  </div>
 
-                      {/* Expand / collapse button */}
-                      {ver.changes && ver.changes.length > 0 && (
+                  {/* Meta: author & timestamp */}
+                  <div className="ed-ver-meta">
+                    <div className="ed-ver-author-wrap">
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          backgroundColor: theme.dot,
+                          display: 'inline-block',
+                        }}
+                      />
+                      <span>{ver.author_name}</span>
+                    </div>
+                    <span>•</span>
+                    <span>{formatDateTime(ver.created_at)}</span>
+                  </div>
+
+                  {/* Changes summary */}
+                  {ver.changes && ver.changes.length > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: '0.71rem',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <Info size={12} style={{ opacity: 0.7 }} />
+                      <span>{ver.changes.length} perubahan dicatat</span>
+                    </div>
+                  )}
+
+                  {/* Expanded changes list */}
+                  {isExpanded && ver.changes && ver.changes.length > 0 && (
+                    <div className="ed-ver-diff-list">
+                      {ver.changes.slice(0, 5).map((ch, chIdx) => (
+                        <div key={ch.id || chIdx} className="ed-ver-diff-item">
+                          <span className="ed-ver-diff-text">
+                            {ch.insertedText
+                              ? `+ "${ch.insertedText.slice(0, 42)}..."`
+                              : `- "${ch.deletedText?.slice(0, 42)}..."`}
+                          </span>
+                          <span className="ed-ver-diff-author">{ch.author}</span>
+                        </div>
+                      ))}
+                      {ver.changes.length > 5 && (
+                        <p
+                          style={{
+                            margin: '2px 0 0',
+                            fontSize: '0.67rem',
+                            fontStyle: 'italic',
+                            textAlign: 'center',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          dan {ver.changes.length - 5} perubahan lainnya
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Restore action */}
+                  <div className="ed-ver-card-foot">
+                    {isConfirming ? (
+                      <div className="ed-ver-confirm-row">
+                        <span style={{ color: 'var(--warning-text)', fontWeight: 600 }}>
+                          Pulihkan versi ini?
+                        </span>
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedVersionId(isExpanded ? null : ver.id)
-                          }
-                          className="text-slate-400 hover:text-slate-600 p-0.5 rounded"
-                          title="Lihat detail revisi"
+                          onClick={() => handleRestore(ver.id)}
+                          disabled={isRestoring}
+                          className="ed-collab-confirm-btn"
+                          style={{
+                            background: '#d97706',
+                            color: '#ffffff',
+                            border: '1px solid #b45309',
+                          }}
                         >
-                          {isExpanded ? (
-                            <ChevronDown className="w-4 h-4" />
+                          {isRestoring ? (
+                            <Loader2 size={12} className="animate-spin" />
                           ) : (
-                            <ChevronRight className="w-4 h-4" />
+                            'Ya, Pulihkan'
                           )}
                         </button>
-                      )}
-                    </div>
-
-                    {/* Meta: author & timestamp */}
-                    <div className="flex items-center gap-2 mt-2 text-[11px] text-slate-500">
-                      <div className="flex items-center gap-1">
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: theme.dot }}
-                        />
-                        <span className="font-medium text-slate-700">
-                          {ver.author_name}
-                        </span>
-                      </div>
-                      <span>•</span>
-                      <span>{formatDateTime(ver.created_at)}</span>
-                    </div>
-
-                    {/* Changes summary */}
-                    {ver.changes && ver.changes.length > 0 && (
-                      <div className="mt-1.5 text-[11px] text-slate-500 flex items-center gap-1">
-                        <Info className="w-3 h-3 text-slate-400" />
-                        <span>{ver.changes.length} perubahan dicatat</span>
-                      </div>
-                    )}
-
-                    {/* Expanded changes list */}
-                    {isExpanded && ver.changes && ver.changes.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1.5 text-xs">
-                        {ver.changes.slice(0, 5).map((ch, chIdx) => (
-                          <div
-                            key={ch.id || chIdx}
-                            className="p-1.5 rounded bg-slate-50 text-[11px] text-slate-700 flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate">
-                              {ch.insertedText
-                                ? `+ "${ch.insertedText.slice(0, 40)}..."`
-                                : `- "${ch.deletedText?.slice(0, 40)}..."`}
-                            </span>
-                            <span className="text-[10px] text-slate-400 shrink-0">
-                              {ch.author}
-                            </span>
-                          </div>
-                        ))}
-                        {ver.changes.length > 5 && (
-                          <p className="text-[10px] text-slate-400 italic text-center">
-                            dan {ver.changes.length - 5} perubahan lainnya
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Restore action */}
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-end">
-                      {isConfirming ? (
-                        <div className="flex items-center gap-1.5 animate-in fade-in">
-                          <span className="text-[11px] text-amber-700 font-medium">
-                            Pulihkan versi ini?
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleRestore(ver.id)}
-                            disabled={isRestoring}
-                            className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] font-medium shadow-xs transition flex items-center gap-1"
-                          >
-                            {isRestoring && (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            )}
-                            <span>Ya, Pulihkan</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRestoreId(null)}
-                            disabled={isRestoring}
-                            className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-[11px] transition"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmRestoreId(ver.id)}
-                          className="px-2 py-1 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded text-[11px] font-medium transition flex items-center gap-1"
-                          title={t.edRestoreVersionBtn || 'Pulihkan Versi Ini'}
+                          onClick={() => setConfirmRestoreId(null)}
+                          disabled={isRestoring}
+                          className="ed-collab-confirm-btn ed-collab-confirm-btn--cancel"
                         >
-                          <RotateCcw className="w-3 h-3" />
-                          <span>{t.edRestoreVersionBtn || 'Pulihkan'}</span>
+                          Batal
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRestoreId(ver.id)}
+                        className="ed-ver-restore-btn"
+                        title={t.edRestoreVersionBtn || 'Pulihkan Versi Ini'}
+                      >
+                        <RotateCcw size={12} />
+                        <span>{t.edRestoreVersionBtn || 'Pulihkan'}</span>
+                      </button>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
 }
-

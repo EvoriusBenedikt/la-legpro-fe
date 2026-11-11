@@ -56,7 +56,7 @@ export default function EditorSuggestionCard({
       <div className="ed-change-head">
         <div className="ed-change-author">
           <span
-            className="ed-change-avatar font-bold text-[10px]"
+            className="ed-change-avatar"
             style={{
               backgroundColor: theme.badgeBg,
               color: theme.text,
