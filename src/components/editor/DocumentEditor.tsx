@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download, Eye,
-  FileEdit, FilePlus2, GitCompareArrows, Italic, Link2, MessageSquarePlus, MessageSquareText, Redo2,
+  ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
+  FilePlus2, GitCompareArrows, Italic, Link2, MessageSquarePlus, Redo2,
   RemoveFormatting, RotateCcw, Save, Scissors, Search, ShieldCheck, Sparkles, Table2, TextSelect, Underline,
-  Undo2, X,
+  Undo2, Users, X,
 } from 'lucide-react';
 import type { ComplianceResult, ComplianceSummary } from '../ComplianceResultsViewer';
 import { fill, useStrings } from '../../i18n';
@@ -11,13 +11,19 @@ import { useAuth } from '../../hooks/useAuth';
 import api from '../../services/api';
 import EditorRibbon, { type ActiveFormatState } from './EditorRibbon';
 import EditorFindReplace from './EditorFindReplace';
-import EditorSuggestionCard, { type TrackedChange } from './EditorSuggestionCard';
-import EditorCommentCard, { type DocumentComment } from './EditorCommentCard';
+import { type TrackedChange } from './EditorSuggestionCard';
+import { type DocumentComment } from './EditorCommentCard';
 import EditorAiAssistant from './EditorAiAssistant';
 import EditorContextMenu, { type ContextMenuEntry } from './EditorContextMenu';
 import EditorSelectionPill from './EditorSelectionPill';
 import EditorFloatingGutter from './EditorFloatingGutter';
 import EditorRecommendationsRail from './EditorRecommendationsRail';
+import EditorVersionRail, { type DocumentVersionItem } from './EditorVersionRail';
+import EditorCollaboratorsModal, {
+  type CollaboratorItem,
+  type ActivePresenceUser,
+} from './EditorCollaboratorsModal';
+import { getAuthorColor } from './authorColors';
 import {
   type EditorRecommendation,
   generateInitialRevision,
@@ -29,9 +35,7 @@ import DocxViewer from '../DocxViewer';
 import SimpleConfirmDialog from '../SimpleConfirmDialog';
 import './DocumentEditor.css';
 
-export type EditorMode = 'edit' | 'suggest' | 'view';
-export type ReviewTab = 'recommendations' | 'changes' | 'comments';
-export type CommentFilter = 'open' | 'resolved' | 'all';
+export type ReviewTab = 'recommendations' | 'changes';
 type SaveStatus = 'saved' | 'saving' | 'unsaved';
 
 export interface RecheckResult {
@@ -227,7 +231,21 @@ export default function DocumentEditor({
   const getPaperElement = useCallback(() => paperRef.current, []);
   const getScrollContainer = useCallback(() => scrollContainerRef.current, []);
 
-  const [mode, setMode] = useState<EditorMode>('edit');
+  const [collaborators, setCollaborators] = useState<CollaboratorItem[]>([]);
+  const [isOwner, setIsOwner] = useState<boolean>(true);
+  const [myColorIndex, setMyColorIndex] = useState<number>(0);
+  const [activePresence, setActivePresence] = useState<ActivePresenceUser[]>([]);
+  const [versions, setVersions] = useState<DocumentVersionItem[]>([]);
+  const [isLoadingVersions, setIsLoadingVersions] = useState<boolean>(false);
+  const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
+  const [knownDraftUpdatedAt, setKnownDraftUpdatedAt] = useState<string | null>(null);
+  const lastTypingTimeRef = useRef<number>(0);
+
+  const myColorTheme = useMemo(
+    () => getAuthorColor(myColorIndex, authorName),
+    [myColorIndex, authorName]
+  );
+
   const [recommendations, setRecommendations] = useState<EditorRecommendation[]>(() => {
     if (!pasalResults) return [];
     return pasalResults
@@ -264,7 +282,7 @@ export default function DocumentEditor({
   });
   const [activeChangeId, setActiveChangeId] = useState<string | null>(null);
 
-  const isReadOnly = mode === 'view';
+  const isReadOnly = false;
   const localCacheKey = `la_editor_draft:${reportId}`;
   const localCommentsKey = `la_editor_comments:${reportId}`;
 
@@ -298,7 +316,6 @@ export default function DocumentEditor({
     }
   });
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
-  const [commentFilter, setCommentFilter] = useState<CommentFilter>('open');
   const [pendingComment, setPendingComment] = useState<{ id: string; selectedText: string } | null>(null);
   const [pendingCommentText, setPendingCommentText] = useState('');
 
@@ -390,6 +407,9 @@ export default function DocumentEditor({
         const res = await api.get(`/api/contracts/${reportId}/editor`);
         const contentHtml = res.data?.content_html;
         const plain = contentHtml ? contentHtml.replace(/<[^>]+>/g, '').trim() : '';
+        if (res.data?.is_owner !== undefined) setIsOwner(Boolean(res.data.is_owner));
+        if (res.data?.my_color_index !== undefined) setMyColorIndex(res.data.my_color_index);
+        if (res.data?.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
         if (!cancelled && contentHtml && plain.length >= 20 && !isGarbledDraft(plain)) {
           localStorage.setItem(localCacheKey, contentHtml);
           applyLoadedHtml(contentHtml, res.data.version || 1);
@@ -499,7 +519,7 @@ export default function DocumentEditor({
     };
   }, [reportId, localCacheKey, localCommentsKey, pasalResults, summary, filename]);
 
-  /* Ensure contentEditable DOM property matches mode */
+  /* Ensure contentEditable DOM property matches read-only state */
   useEffect(() => {
     if (paperRef.current) {
       paperRef.current.contentEditable = isReadOnly ? 'false' : 'true';
@@ -525,6 +545,7 @@ export default function DocumentEditor({
           content_html: htmlToSave,
         });
         if (res.data?.version) setDraftVersion(res.data.version);
+        if (res.data?.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
         setSaveStatus('saved');
       } catch {
         /* Saved locally in localStorage even when API is unreachable */
@@ -596,11 +617,119 @@ export default function DocumentEditor({
     }
   }, [history, historyIdx, persistDraft]);
 
+  /* Load collaborators for workspace */
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get(`/api/contracts/${reportId}/collaborators`)
+      .then((res) => {
+        if (!cancelled && res.data) {
+          if (res.data.collaborators) setCollaborators(res.data.collaborators);
+          if (res.data.is_owner !== undefined) setIsOwner(Boolean(res.data.is_owner));
+          if (res.data.my_color_index !== undefined) setMyColorIndex(res.data.my_color_index);
+        }
+      })
+      .catch((err) => console.warn('[DocumentEditor] Failed to load collaborators:', err));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reportId]);
+
+  /* Load document versions */
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoadingVersions(true);
+    api
+      .get(`/api/contracts/${reportId}/editor/versions`)
+      .then((res) => {
+        if (!cancelled && res.data?.versions) {
+          setVersions(res.data.versions);
+        }
+      })
+      .catch((err) => console.warn('[DocumentEditor] Failed to load versions:', err))
+      .finally(() => {
+        if (!cancelled) setIsLoadingVersions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reportId]);
+
+  /* Find active clause title near caret */
+  const getActiveClauseTitle = useCallback((): string | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !paperRef.current) return null;
+    let node: Node | null = sel.anchorNode;
+    while (node && node !== paperRef.current) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as HTMLElement;
+        if (/^H[1-4]$/i.test(el.tagName) || el.classList.contains('ed-clause-heading')) {
+          return el.textContent?.trim() || null;
+        }
+      }
+      let prev = node.previousSibling;
+      while (prev) {
+        if (prev.nodeType === Node.ELEMENT_NODE) {
+          const pEl = prev as HTMLElement;
+          if (/^H[1-4]$/i.test(pEl.tagName) || pEl.classList.contains('ed-clause-heading')) {
+            return pEl.textContent?.trim() || null;
+          }
+          const inner = pEl.querySelector('h1, h2, h3, h4, .ed-clause-heading');
+          if (inner) return inner.textContent?.trim() || null;
+        }
+        prev = prev.previousSibling;
+      }
+      node = node.parentNode;
+    }
+    return null;
+  }, []);
+
+  /* 3-second live presence heartbeat & remote draft sync */
+  useEffect(() => {
+    let timer: any = null;
+    const tick = async () => {
+      try {
+        const isTyping = Date.now() - lastTypingTimeRef.current < 3500;
+        const activeClause = getActiveClauseTitle();
+        const res = await api.post(`/api/contracts/${reportId}/editor/heartbeat`, {
+          is_typing: isTyping,
+          active_clause: activeClause,
+          known_updated_at: knownDraftUpdatedAt,
+        });
+        if (res.data?.active_users) {
+          setActivePresence(res.data.active_users);
+        }
+        if (res.data?.latest_draft && !isTyping && paperRef.current) {
+          const remote = res.data.latest_draft;
+          if (remote.content_html && remote.updated_at !== knownDraftUpdatedAt) {
+            setKnownDraftUpdatedAt(remote.updated_at);
+            setDraftVersion(remote.version);
+            paperRef.current.innerHTML = sanitizeTextEncoding(remote.content_html);
+            setHistory((prev) => [...prev.slice(0, historyIdx + 1), remote.content_html]);
+            setHistoryIdx((prev) => prev + 1);
+          }
+        }
+      } catch {
+        /* Transient offline */
+      }
+    };
+
+    tick();
+    timer = setInterval(tick, 3000);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [reportId, knownDraftUpdatedAt, historyIdx, getActiveClauseTitle]);
+
   /* Parse tracked changes (<ins class="ed-suggest-ins"> / <del class="ed-suggest-del">) from currentHtml */
   const trackedChanges = useMemo<TrackedChange[]>(() => {
     const tmp = document.createElement('div');
     tmp.innerHTML = currentHtml;
-    const nodes = tmp.querySelectorAll<HTMLElement>('ins.ed-suggest-ins[data-change-id], del.ed-suggest-del[data-change-id]');
+    const nodes = tmp.querySelectorAll<HTMLElement>(
+      'ins.ed-suggest-ins[data-change-id], del.ed-suggest-del[data-change-id]',
+    );
     const map = new Map<string, TrackedChange>();
 
     nodes.forEach((el) => {
@@ -609,6 +738,11 @@ export default function DocumentEditor({
       const text = el.textContent || '';
       if (!text) return;
       const author = el.getAttribute('data-author') || authorName;
+      const colorIndexAttr = el.getAttribute('data-color-idx');
+      const colorIndex =
+        colorIndexAttr !== null && colorIndexAttr !== ''
+          ? parseInt(colorIndexAttr, 10)
+          : undefined;
       const timestamp = el.getAttribute('data-time') || new Date().toISOString();
       const isIns = el.tagName === 'INS';
 
@@ -620,9 +754,11 @@ export default function DocumentEditor({
           insertedText: isIns ? text : '',
           deletedText: isIns ? '' : text,
           author,
+          colorIndex,
           timestamp,
         });
       } else {
+        if (colorIndex !== undefined) existing.colorIndex = colorIndex;
         if (isIns) {
           existing.insertedText += text;
         } else {
@@ -636,6 +772,78 @@ export default function DocumentEditor({
 
     return Array.from(map.values());
   }, [currentHtml, authorName]);
+
+  /* Save new version snapshot */
+  const handleSaveNewVersion = useCallback(
+    async (title?: string) => {
+      if (!paperRef.current) return;
+      const htmlToSave = paperRef.current.innerHTML;
+      try {
+        const res = await api.post(`/api/contracts/${reportId}/editor/versions`, {
+          content_html: htmlToSave,
+          title: title || undefined,
+          changes: trackedChanges,
+          clean_highlights: false,
+        });
+        if (res.data) {
+          setVersions((prev) => [res.data, ...prev]);
+          setDraftVersion((v) => v + 1);
+          setSaveStatus('saved');
+        }
+      } catch (err) {
+        console.error('Failed to create version:', err);
+      }
+    },
+    [reportId, trackedChanges],
+  );
+
+  /* Bake clean document version (owner only) */
+  const handleBakeCleanVersion = useCallback(async () => {
+    if (!paperRef.current) return;
+    const htmlToSave = paperRef.current.innerHTML;
+    try {
+      const res = await api.post(`/api/contracts/${reportId}/editor/versions`, {
+        content_html: htmlToSave,
+        title: 'Versi Baku (Sorotan Disatukan)',
+        changes: trackedChanges,
+        clean_highlights: true,
+      });
+      if (res.data) {
+        setVersions((prev) => [res.data, ...prev]);
+        paperRef.current.querySelectorAll('ins.ed-suggest-ins').forEach((el) => unwrapElement(el));
+        paperRef.current.querySelectorAll('del.ed-suggest-del').forEach((el) => el.remove());
+        const cleanHtml = paperRef.current.innerHTML;
+        commitSnapshot(cleanHtml);
+        setDraftVersion((v) => v + 1);
+        setSaveStatus('saved');
+      }
+    } catch (err) {
+      console.error('Failed to bake clean version:', err);
+    }
+  }, [reportId, trackedChanges, commitSnapshot]);
+
+  /* Restore snapshot into active draft */
+  const handleRestoreVersion = useCallback(
+    async (versionId: string) => {
+      if (!paperRef.current) return;
+      try {
+        const res = await api.post(
+          `/api/contracts/${reportId}/editor/versions/${versionId}/restore`,
+        );
+        if (res.data?.content_html) {
+          const cleanHtml = sanitizeTextEncoding(res.data.content_html);
+          paperRef.current.innerHTML = cleanHtml;
+          commitSnapshot(cleanHtml);
+          if (res.data.draft_version) setDraftVersion(res.data.draft_version);
+          if (res.data.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
+          setSaveStatus('saved');
+        }
+      } catch (err) {
+        console.error('Failed to restore version:', err);
+      }
+    },
+    [reportId, commitSnapshot],
+  );
 
   /* Accept a single tracked change: unwrap <ins>, remove <del> */
   const handleAcceptChange = useCallback(
@@ -738,7 +946,6 @@ export default function DocumentEditor({
 
     setPendingComment({ id: newId, selectedText: selectedStr });
     setPendingCommentText('');
-    setActiveTab('comments');
   }, [pendingComment]);
 
   const handleCancelPendingComment = useCallback(() => {
@@ -857,13 +1064,10 @@ export default function DocumentEditor({
     [comments, activeCommentId, reportId, saveCommentsLocal, syncFromDom],
   );
 
-  const filteredComments = useMemo(() => {
-    if (commentFilter === 'open') return comments.filter((c) => !c.resolved);
-    if (commentFilter === 'resolved') return comments.filter((c) => c.resolved);
-    return comments;
-  }, [comments, commentFilter]);
-
-  const openCommentsCount = useMemo(() => comments.filter((c) => !c.resolved).length, [comments]);
+  const filteredComments = useMemo(
+    () => comments.filter((c) => !c.resolved),
+    [comments],
+  );
 
   /* â”€â”€ Phase 5: AI Clause Assistant, Compliance Re-Check & DOCX Export â”€â”€ */
   const handleToggleAiAssistant = useCallback(() => {
@@ -889,8 +1093,8 @@ export default function DocumentEditor({
       const changeId = `chg-${Date.now()}`;
 
       const replacementHtml = asSuggestion
-        ? `<del class="ed-suggest-del" data-change-id="${changeId}" data-author="${escapeHtml(authorName)}" data-time="${nowIso}">${escapeHtml(origClean)}</del><ins class="ed-suggest-ins" data-change-id="${changeId}" data-author="${escapeHtml(authorName)}" data-time="${nowIso}">${escapeHtml(revClean)}</ins>`
-        : escapeHtml(revClean);
+        ? `<del class="ed-suggest-del" data-change-id="${changeId}" data-author="${escapeHtml(authorName)}" data-time="${nowIso}">${escapeHtml(origClean)}</del><ins class="ed-suggest-ins" data-change-id="${changeId}" data-author="${escapeHtml(authorName)}" data-color-idx="${myColorIndex}" data-time="${nowIso}">${escapeHtml(revClean)}</ins>`
+        : `<ins class="ed-suggest-ins" data-change-id="${changeId}" data-author="${escapeHtml(authorName)}" data-color-idx="${myColorIndex}" data-time="${nowIso}">${escapeHtml(revClean)}</ins>`;
 
       const curHtml = paperRef.current.innerHTML;
       const escapedOrig = escapeHtml(origClean);
@@ -907,7 +1111,7 @@ export default function DocumentEditor({
       setAiAssistOpen(false);
       syncFromDom();
     },
-    [authorName, syncFromDom],
+    [authorName, myColorIndex, syncFromDom],
   );
 
   const handleRecheckCompliance = useCallback(async () => {
@@ -1097,8 +1301,9 @@ export default function DocumentEditor({
         paperRef.current,
         recId,
         rec.suggestedRevision,
-        mode === 'suggest',
-        authorName
+        true,
+        authorName,
+        myColorIndex
       );
 
       if (success) {
@@ -1109,7 +1314,7 @@ export default function DocumentEditor({
         syncFromDom();
       }
     },
-    [recommendations, mode, authorName, activeRecId, syncFromDom]
+    [recommendations, myColorIndex, authorName, activeRecId, syncFromDom]
   );
 
   const handleDismissRecommendation = useCallback(
@@ -1134,8 +1339,9 @@ export default function DocumentEditor({
           paperRef.current,
           rec.id,
           rec.suggestedRevision,
-          mode === 'suggest',
-          authorName
+          true,
+          authorName,
+          myColorIndex
         );
       }
     });
@@ -1144,7 +1350,7 @@ export default function DocumentEditor({
     );
     setActiveRecId(null);
     syncFromDom();
-  }, [recommendations, mode, authorName, syncFromDom]);
+  }, [recommendations, myColorIndex, authorName, syncFromDom]);
 
   /* Clicking a recommendation, tracked change or comment highlight directly on the paper selects its card in the rail */
   const handlePaperClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -1162,7 +1368,6 @@ export default function DocumentEditor({
     if (commentEl) {
       const cid = commentEl.getAttribute('data-comment-id');
       if (cid) {
-        setActiveTab('comments');
         handleSelectComment(cid);
         return;
       }
@@ -1377,7 +1582,7 @@ export default function DocumentEditor({
     syncFromDom();
   }, [isReadOnly, syncFromDom]);
 
-  /* Keyboard shortcuts + Suggesting mode (Track Changes) interception */
+  /* Keyboard shortcuts & always-on author edit interception */
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     const isFormField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     const mod = e.ctrlKey || e.metaKey;
@@ -1412,131 +1617,58 @@ export default function DocumentEditor({
       return;
     }
 
-    /* Track Changes interception when in Suggesting mode */
-    if (mode !== 'suggest' || !paperRef.current) return;
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || !paperRef.current.contains(sel.anchorNode)) return;
-    const range = sel.getRangeAt(0);
-    const nowIso = new Date().toISOString();
+    /* Always-on author edit highlighting: Wrap typing into user-attributed <ins> */
+    if (!isFormField && e.key.length === 1 && !mod && !e.altKey && paperRef.current) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && paperRef.current.contains(sel.anchorNode)) {
+        lastTypingTimeRef.current = Date.now();
+        const range = sel.getRangeAt(0);
+        const nowIso = new Date().toISOString();
 
-    if (e.key === 'Backspace' || e.key === 'Delete') {
-      if (!range.collapsed) {
-        const selectedStr = range.toString();
-        if (!selectedStr) return;
-        e.preventDefault();
-        const changeId = `chg-${Date.now()}`;
-        const delEl = document.createElement('del');
-        delEl.className = 'ed-suggest-del';
-        delEl.setAttribute('data-change-id', changeId);
-        delEl.setAttribute('data-author', authorName);
-        delEl.setAttribute('data-time', nowIso);
-        delEl.textContent = selectedStr;
-        range.deleteContents();
-        range.insertNode(delEl);
-        range.setStartAfter(delEl);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
-        syncFromDom();
-        return;
-      }
-
-      const insideIns = findSuggestElement(range.startContainer, paperRef.current, 'INS');
-      if (insideIns) return;
-
-      const insideDel = findSuggestElement(range.startContainer, paperRef.current, 'DEL');
-      if (insideDel) {
-        e.preventDefault();
-        if (e.key === 'Backspace') range.setStartBefore(insideDel);
-        else range.setStartAfter(insideDel);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
-        return;
-      }
-
-      if (range.startContainer.nodeType === Node.TEXT_NODE) {
-        const textNode = range.startContainer as Text;
-        const offset = range.startOffset;
-        if (e.key === 'Backspace' && offset > 0) {
+        if (!range.collapsed) {
           e.preventDefault();
-          const charToDel = textNode.data.slice(offset - 1, offset);
-          const charRange = document.createRange();
-          charRange.setStart(textNode, offset - 1);
-          charRange.setEnd(textNode, offset);
-          charRange.deleteContents();
+          const changeId = `chg-${Date.now()}`;
+          const insEl = document.createElement('ins');
+          insEl.className = 'ed-suggest-ins';
+          insEl.setAttribute('data-change-id', changeId);
+          insEl.setAttribute('data-author', authorName);
+          insEl.setAttribute('data-color-idx', String(myColorIndex));
+          insEl.setAttribute('data-time', nowIso);
+          const insText = document.createTextNode(e.key);
+          insEl.appendChild(insText);
 
-          const nextNode = textNode.splitText(offset - 1);
-          const prevSib = nextNode.previousSibling as HTMLElement | null;
-          if (prevSib && prevSib.nodeType === Node.ELEMENT_NODE && prevSib.tagName === 'DEL' && prevSib.classList.contains('ed-suggest-del')) {
-            prevSib.textContent = charToDel + (prevSib.textContent || '');
-            range.setStartBefore(prevSib);
-          } else {
-            const delEl = document.createElement('del');
-            delEl.className = 'ed-suggest-del';
-            delEl.setAttribute('data-change-id', `chg-${Date.now()}`);
-            delEl.setAttribute('data-author', authorName);
-            delEl.setAttribute('data-time', nowIso);
-            delEl.textContent = charToDel;
-            nextNode.parentNode?.insertBefore(delEl, nextNode);
-            range.setStartBefore(delEl);
-          }
+          range.deleteContents();
+          range.insertNode(insEl);
+          range.setStart(insText, 1);
           range.collapse(true);
           sel.removeAllRanges();
           sel.addRange(range);
           syncFromDom();
           return;
         }
-        if (e.key === 'Delete' && offset < textNode.length) {
-          e.preventDefault();
-          const charToDel = textNode.data.slice(offset, offset + 1);
-          const charRange = document.createRange();
-          charRange.setStart(textNode, offset);
-          charRange.setEnd(textNode, offset + 1);
-          charRange.deleteContents();
 
-          const delEl = document.createElement('del');
-          delEl.className = 'ed-suggest-del';
-          delEl.setAttribute('data-change-id', `chg-${Date.now()}`);
-          delEl.setAttribute('data-author', authorName);
-          delEl.setAttribute('data-time', nowIso);
-          delEl.textContent = charToDel;
-          charRange.insertNode(delEl);
-          range.setStartAfter(delEl);
-          range.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(range);
-          syncFromDom();
+        const insideIns = findSuggestElement(range.startContainer, paperRef.current, 'INS');
+        if (
+          insideIns &&
+          insideIns.getAttribute('data-author') === authorName &&
+          insideIns.getAttribute('data-color-idx') === String(myColorIndex)
+        ) {
+          // Inside current user's existing ins element: let browser type naturally inside it
           return;
         }
-      }
-    }
 
-    if (e.key.length === 1 && !mod && !e.altKey) {
-      if (!range.collapsed) {
-        const selectedStr = range.toString();
         e.preventDefault();
         const changeId = `chg-${Date.now()}`;
-
-        const delEl = document.createElement('del');
-        delEl.className = 'ed-suggest-del';
-        delEl.setAttribute('data-change-id', changeId);
-        delEl.setAttribute('data-author', authorName);
-        delEl.setAttribute('data-time', nowIso);
-        delEl.textContent = selectedStr;
-
         const insEl = document.createElement('ins');
         insEl.className = 'ed-suggest-ins';
         insEl.setAttribute('data-change-id', changeId);
         insEl.setAttribute('data-author', authorName);
+        insEl.setAttribute('data-color-idx', String(myColorIndex));
         insEl.setAttribute('data-time', nowIso);
         const insText = document.createTextNode(e.key);
         insEl.appendChild(insText);
 
-        range.deleteContents();
         range.insertNode(insEl);
-        range.insertNode(delEl);
-
         range.setStart(insText, 1);
         range.collapse(true);
         sel.removeAllRanges();
@@ -1544,26 +1676,12 @@ export default function DocumentEditor({
         syncFromDom();
         return;
       }
+    }
 
-      const insideIns = findSuggestElement(range.startContainer, paperRef.current, 'INS');
-      if (insideIns) return;
-
-      e.preventDefault();
-      const changeId = `chg-${Date.now()}`;
-      const insEl = document.createElement('ins');
-      insEl.className = 'ed-suggest-ins';
-      insEl.setAttribute('data-change-id', changeId);
-      insEl.setAttribute('data-author', authorName);
-      insEl.setAttribute('data-time', nowIso);
-      const insText = document.createTextNode(e.key);
-      insEl.appendChild(insText);
-
-      range.insertNode(insEl);
-      range.setStart(insText, 1);
-      range.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(range);
-      syncFromDom();
+    if (!isFormField && (e.key === 'Backspace' || e.key === 'Delete')) {
+      lastTypingTimeRef.current = Date.now();
+      // Browser handles natural deletion without creating ugly <del> clutter.
+      // syncFromDom will clean up empty <ins></ins> tags automatically.
     }
   };
 
@@ -1833,36 +1951,46 @@ export default function DocumentEditor({
             <span>{t.edSaveNow}</span>
           </button>
 
-          <div className="ed-mode-group" role="group" aria-label={t.edTitle}>
+          {/* Live presence indicator & Collaborators button */}
+          <div className="ed-collab-toolbar-group">
+            {activePresence.some((p) => p.is_typing && p.user_id !== user?.id) && (
+              <span className="ed-presence-typing-banner" title={t.edLiveEditingDoc}>
+                <span className="ed-presence-live-pulse" />
+                <span>
+                  {activePresence.find((p) => p.is_typing && p.user_id !== user?.id)?.username || 'Seseorang'}{' '}
+                  sedang mengedit…
+                </span>
+              </span>
+            )}
+
             <button
               type="button"
-              className="ed-mode-btn"
-              aria-pressed={mode === 'edit'}
-              onClick={() => setMode('edit')}
+              className="ed-collaborators-btn"
+              onClick={() => setCollaboratorsModalOpen(true)}
+              title={t.edCollaboratorsBtn || 'Kelola Kolaborator'}
             >
-              <FileEdit size={14} aria-hidden="true" />
-              <span>{t.edModeEdit}</span>
-            </button>
-            <button
-              type="button"
-              className="ed-mode-btn"
-              aria-pressed={mode === 'suggest'}
-              onClick={() => {
-                setMode('suggest');
-                setActiveTab('changes');
-              }}
-            >
-              <GitCompareArrows size={14} aria-hidden="true" />
-              <span>{t.edModeSuggest}</span>
-            </button>
-            <button
-              type="button"
-              className="ed-mode-btn"
-              aria-pressed={mode === 'view'}
-              onClick={() => setMode('view')}
-            >
-              <Eye size={14} aria-hidden="true" />
-              <span>{t.edModeView}</span>
+              <div className="ed-avatar-stack">
+                {collaborators.slice(0, 3).map((collab) => {
+                  const cTheme = getAuthorColor(collab.color_index, collab.username);
+                  const isOnline = activePresence.some((p) => p.user_id === collab.user_id);
+                  return (
+                    <span
+                      key={collab.user_id}
+                      className="ed-avatar-badge"
+                      style={{ background: cTheme.bg, color: cTheme.text, borderColor: cTheme.border }}
+                      title={`${collab.username} (${collab.role || (collab.is_owner ? 'owner' : 'editor')})${isOnline ? ' • Online' : ''}`}
+                    >
+                      {collab.username.slice(0, 2).toUpperCase()}
+                      {isOnline && <span className="ed-online-dot" />}
+                    </span>
+                  );
+                })}
+              </div>
+              <Users size={14} aria-hidden="true" />
+              <span>{t.edCollaboratorsBtn || 'Kolaborator'}</span>
+              {collaborators.length > 0 && (
+                <span className="ed-collab-count-pill">{collaborators.length}</span>
+              )}
             </button>
           </div>
         </div>
@@ -1892,14 +2020,6 @@ export default function DocumentEditor({
         onToggleFind={() => setFindOpen((o) => !o)}
         onPrint={() => window.print()}
       />
-
-      {/* Suggesting mode active indicator bar */}
-      {mode === 'suggest' && (
-        <div className="ed-suggest-banner" role="status">
-          <GitCompareArrows size={14} aria-hidden="true" />
-          <span>{t.edSuggestBanner}</span>
-        </div>
-      )}
 
       {/* Compliance Re-Check Score Delta Banner */}
       {recheckResult && (
@@ -2075,22 +2195,9 @@ export default function DocumentEditor({
               onClick={() => setActiveTab('changes')}
             >
               <GitCompareArrows size={14} aria-hidden="true" />
-              <span>{t.edTabChanges}</span>
+              <span>{t.edTabVersions || 'Versi & Perubahan'}</span>
               {trackedChanges.length > 0 && (
                 <span className="ed-rail-count">{trackedChanges.length}</span>
-              )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="ed-rail-tab"
-              aria-selected={activeTab === 'comments'}
-              onClick={() => setActiveTab('comments')}
-            >
-              <MessageSquareText size={14} aria-hidden="true" />
-              <span>{t.edTabComments}</span>
-              {openCommentsCount > 0 && (
-                <span className="ed-rail-count">{openCommentsCount}</span>
               )}
             </button>
           </div>
@@ -2109,162 +2216,64 @@ export default function DocumentEditor({
                 onDismiss={handleDismissRecommendation}
                 onApplyAll={handleApplyAllRecommendations}
               />
-            ) : activeTab === 'changes' ? (
-              trackedChanges.length > 0 ? (
-                <div className="ed-changes-pane">
-                  <div className="ed-changes-bulk">
-                    <span className="ed-changes-summary">
-                      {fill(t.edPendingCount, { n: trackedChanges.length })}
-                    </span>
-                    <div className="ed-changes-bulk-btns">
-                      <button
-                        type="button"
-                        className="ed-bulk-btn ed-bulk-btn--accept"
-                        disabled={isReadOnly}
-                        onClick={handleAcceptAllChanges}
-                      >
-                        <Check size={12} aria-hidden="true" />
-                        <span>{t.edAcceptAll}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="ed-bulk-btn ed-bulk-btn--reject"
-                        disabled={isReadOnly}
-                        onClick={handleRejectAllChanges}
-                      >
-                        <RotateCcw size={12} aria-hidden="true" />
-                        <span>{t.edRejectAll}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="ed-changes-list">
-                    {trackedChanges.map((chg) => (
-                      <EditorSuggestionCard
-                        key={chg.id}
-                        change={chg}
-                        isActive={activeChangeId === chg.id}
-                        disabled={isReadOnly}
-                        onSelect={handleSelectChange}
-                        onAccept={handleAcceptChange}
-                        onReject={handleRejectChange}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <p className="ed-rail-empty">{t.edEmptyChanges}</p>
-              )
             ) : (
-              <div className="ed-comments-pane">
-                <div className="ed-comments-toolbar">
-                  <div className="ed-comments-filters" role="group">
-                    <button
-                      type="button"
-                      className="ed-filter-pill"
-                      aria-pressed={commentFilter === 'open'}
-                      onClick={() => setCommentFilter('open')}
-                    >
-                      {t.edCommentFilterOpen}
-                    </button>
-                    <button
-                      type="button"
-                      className="ed-filter-pill"
-                      aria-pressed={commentFilter === 'resolved'}
-                      onClick={() => setCommentFilter('resolved')}
-                    >
-                      {t.edCommentFilterResolved}
-                    </button>
-                    <button
-                      type="button"
-                      className="ed-filter-pill"
-                      aria-pressed={commentFilter === 'all'}
-                      onClick={() => setCommentFilter('all')}
-                    >
-                      {t.edCommentFilterAll}
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="ed-new-comment-btn"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={handleStartAddComment}
-                  >
-                    <MessageSquarePlus size={13} aria-hidden="true" />
-                    <span>{t.edNewCommentBtn}</span>
-                  </button>
-                </div>
-
-                {pendingComment && (
-                  <div className="ed-comment-composer">
-                    <div className="ed-comment-quote">
-                      “{pendingComment.selectedText || t.edCommentDocLevel}”
-                    </div>
-                    <textarea
-                      className="ed-comment-textarea"
-                      rows={3}
-                      placeholder={t.edCommentPlaceholder}
-                      value={pendingCommentText}
-                      onChange={(e) => setPendingCommentText(e.target.value)}
-                      autoFocus
-                    />
-                    <div className="ed-comment-composer-actions">
-                      <button
-                        type="button"
-                        className="ed-change-btn"
-                        onClick={handleCancelPendingComment}
-                      >
-                        {t.edCommentCancel}
-                      </button>
-                      <button
-                        type="button"
-                        className="ed-change-btn ed-change-btn--accept"
-                        disabled={!pendingCommentText.trim()}
-                        onClick={() => void handleSubmitPendingComment()}
-                      >
-                        {t.edCommentPost}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {filteredComments.length > 0 ? (
-                  <div className="ed-comments-list">
-                    {filteredComments.map((cmt) => (
-                      <EditorCommentCard
-                        key={cmt.id}
-                        comment={cmt}
-                        isActive={activeCommentId === cmt.id}
-                        onSelect={handleSelectComment}
-                        onReply={(id, text) => void handleReplyComment(id, text)}
-                        onToggleResolve={(id, res) => void handleToggleResolveComment(id, res)}
-                        onDelete={(id) => void handleDeleteComment(id)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  !pendingComment && <p className="ed-rail-empty">{t.edEmptyComments}</p>
-                )}
-              </div>
+              <EditorVersionRail
+                reportId={reportId}
+                trackedChanges={trackedChanges}
+                versions={versions}
+                collaborators={collaborators}
+                activePresence={activePresence}
+                activeChangeId={activeChangeId}
+                isOwner={isOwner}
+                isLoadingVersions={isLoadingVersions}
+                onSelectChange={handleSelectChange}
+                onAcceptChange={(chg) => handleAcceptChange(chg.id)}
+                onRejectChange={(chg) => handleRejectChange(chg.id)}
+                onAcceptAll={handleAcceptAllChanges}
+                onRejectAll={handleRejectAllChanges}
+                onSaveVersion={handleSaveNewVersion}
+                onRestoreVersion={handleRestoreVersion}
+                onBakeCleanVersion={handleBakeCleanVersion}
+                onOpenCollaboratorsModal={() => setCollaboratorsModalOpen(true)}
+              />
             )}
           </div>
         </aside>
       </div>
 
-      {/* Footer Status Bar (Word Count, Character Count, Mode & Zoom) */}
+      {/* Footer Status Bar (Word Count, Character Count, Author Indicator & Zoom) */}
       <footer className="ed-statusbar">
         <div className="ed-statusbar-left">
           <span>{fill(t.edWordsCount, { n: wordCount })}</span>
-          <span className="ed-statusbar-dot" aria-hidden="true">Â·</span>
+          <span className="ed-statusbar-dot" aria-hidden="true">·</span>
           <span>{fill(t.edCharsCount, { n: charCount })}</span>
         </div>
         <div className="ed-statusbar-right">
-          <span>{mode === 'edit' ? t.edModeEdit : mode === 'suggest' ? t.edModeSuggest : t.edModeView}</span>
-          <span className="ed-statusbar-dot" aria-hidden="true">Â·</span>
+          <span
+            className="ed-author-status-indicator"
+            title={fill(t.edAutoHighlightHint, { color: myColorTheme.name })}
+          >
+            <span
+              className="ed-author-color-dot"
+              style={{ background: myColorTheme.bg, borderColor: myColorTheme.border }}
+            />
+            <span>{authorName}</span>
+          </span>
+          <span className="ed-statusbar-dot" aria-hidden="true">·</span>
           <span>{activeFormat.zoom}%</span>
         </div>
       </footer>
+
+      {collaboratorsModalOpen && (
+        <EditorCollaboratorsModal
+          reportId={reportId}
+          isOwner={isOwner}
+          collaborators={collaborators}
+          activePresence={activePresence}
+          onUpdated={(next) => setCollaborators(next)}
+          onClose={() => setCollaboratorsModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

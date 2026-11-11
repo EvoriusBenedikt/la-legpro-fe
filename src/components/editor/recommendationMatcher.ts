@@ -24,6 +24,71 @@ export function normalizeForMatch(text: string): string {
     .trim();
 }
 
+interface NormalizedWithIndex {
+  normalized: string;
+  /** rawIndex[i] is the raw offset of the character that produced normalized[i]. */
+  rawIndex: number[];
+}
+
+/**
+ * Mirrors normalizeForMatch while remembering where every normalized character
+ * came from, so a normalized match can be mapped back to raw offsets.
+ */
+function normalizeWithIndexMap(text: string): NormalizedWithIndex {
+  const chars: string[] = [];
+  const rawIndex: number[] = [];
+  let i = 0;
+
+  while (i < text.length) {
+    const ch = text[i];
+    const code = ch.charCodeAt(0);
+
+    if (code === 0x2018 || code === 0x2019 || code === 0x201a || code === 0x201b || ch === "'") {
+      chars.push("'");
+      rawIndex.push(i);
+      i += 1;
+      continue;
+    }
+    if (code === 0x201c || code === 0x201d || code === 0x201e || code === 0x201f || ch === '"') {
+      chars.push('"');
+      rawIndex.push(i);
+      i += 1;
+      continue;
+    }
+
+    // \s also covers the non-breaking space that normalizeForMatch turns into
+    // a regular space, so both are handled by the same whitespace run.
+    if (/\s/.test(ch)) {
+      let j = i;
+      while (j < text.length && /\s/.test(text[j])) j += 1;
+      if (chars.length > 0 && chars[chars.length - 1] !== ' ') {
+        chars.push(' ');
+        rawIndex.push(i);
+      }
+      i = j;
+      continue;
+    }
+
+    // A few code points lowercase into multiple characters; map them all to
+    // the same source offset.
+    for (const lower of ch.toLowerCase()) {
+      chars.push(lower);
+      rawIndex.push(i);
+    }
+    i += 1;
+  }
+
+  let start = 0;
+  let end = chars.length;
+  while (start < end && chars[start] === ' ') start += 1;
+  while (end > start && chars[end - 1] === ' ') end -= 1;
+
+  return {
+    normalized: chars.slice(start, end).join(''),
+    rawIndex: rawIndex.slice(start, end),
+  };
+}
+
 /**
  * Generates an initial legally compliant replacement clause from the audit's
  * original text and compliance recommendation notes.
@@ -114,37 +179,36 @@ export function highlightClauseInDom(
     currNode = walker.nextNode();
   }
 
-  const normFull = normalizeForMatch(fullText);
+  const { normalized: normFull, rawIndex } = normalizeWithIndexMap(fullText);
 
   // 1. Direct normalized substring match
   let matchIdx = normFull.indexOf(normTarget);
+  let matchLen = normTarget.length;
 
   // 2. Fallback: match first 70 characters if full text differs by trailing whitespace/punctuation
   if (matchIdx === -1 && normTarget.length > 70) {
     const headSample = normTarget.slice(0, 70);
     matchIdx = normFull.indexOf(headSample);
+    if (matchIdx !== -1) {
+      // The head matched but the tail differs; still cover the clause's expected
+      // length instead of stopping after the 70-character sample.
+      matchLen = Math.min(normTarget.length, normFull.length - matchIdx);
+    }
   }
 
   if (matchIdx === -1) {
     return false;
   }
 
-  // Find approximate character range in raw fullText
-  // Because normTarget replaces whitespace runs, find matching start token
-  const words = normTarget.split(' ').filter(Boolean);
-  const firstWord = words[0];
-  const lastWord = words[words.length - 1];
-
-  let rawStart = fullText.toLowerCase().indexOf(firstWord);
-  if (rawStart === -1) rawStart = Math.min(matchIdx, fullText.length - 1);
-
-  let rawEnd = rawStart + targetText.length;
-  if (lastWord) {
-    const lastWordIdx = fullText.toLowerCase().indexOf(lastWord, rawStart);
-    if (lastWordIdx !== -1) {
-      rawEnd = lastWordIdx + lastWord.length;
-    }
+  // Map the normalized match back to raw offsets through rawIndex. Deriving the
+  // range from first/last word occurrences would snap the start to the first
+  // "PASAL" in the document and swallow every clause up to the last word.
+  const rawStart = rawIndex[matchIdx];
+  const lastRawIdx = rawIndex[matchIdx + matchLen - 1];
+  if (rawStart === undefined || lastRawIdx === undefined) {
+    return false;
   }
+  let rawEnd = Math.min(lastRawIdx + 1, fullText.length);
   rawEnd = Math.min(Math.max(rawEnd, rawStart + 1), fullText.length);
 
   // Find all text node entries overlapping [rawStart, rawEnd)
@@ -215,7 +279,8 @@ export function replaceRecommendationMark(
   recId: string,
   replacementText: string,
   asTrackedChange: boolean,
-  author: string
+  author: string,
+  colorIndex?: number
 ): boolean {
   if (!root) return false;
   const marks = Array.from(root.querySelectorAll<HTMLElement>(`[data-rec-id="${recId}"]`));
@@ -241,6 +306,9 @@ export function replaceRecommendationMark(
     insEl.className = 'ed-suggest-ins';
     insEl.setAttribute('data-change-id', changeId);
     insEl.setAttribute('data-author', author || 'Legal Advisor');
+    if (colorIndex !== undefined) {
+      insEl.setAttribute('data-color-idx', String(colorIndex));
+    }
     insEl.setAttribute('data-time', nowIso);
     insEl.textContent = replacementText;
 

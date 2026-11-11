@@ -1431,6 +1431,142 @@
   opacity: 0.5;
 }
 
+/* ── Collaborators topbar button & live presence pill ── */
+.ed-collab-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ed-presence-typing-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  border-radius: 9999px;
+  font-size: 0.73rem;
+  font-weight: 550;
+  color: #065f46;
+  white-space: nowrap;
+}
+
+.ed-presence-live-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  animation: edPulse 1.8s infinite;
+}
+
+@keyframes edPulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+.ed-collaborators-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ed-collaborators-btn:hover {
+  background: var(--bg-element);
+  border-color: var(--border-highlight);
+}
+
+.ed-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+}
+
+.ed-avatar-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  margin-left: -6px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.ed-avatar-badge:first-child {
+  margin-left: 0;
+}
+
+.ed-online-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 1px solid #ffffff;
+}
+
+.ed-collab-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9999px;
+  background: var(--bg-element);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ed-author-status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  background: var(--bg-element);
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.ed-author-color-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+}
+
 /* ── Phase 5: Split PDF, AI Assistant, Compliance Re-Check & Print ── */
 .ed-save-btn[aria-pressed='true'] {
   border-color: var(--border-highlight);

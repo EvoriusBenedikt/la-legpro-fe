@@ -30,13 +30,15 @@ export interface DocumentVersionItem {
 }
 
 export interface EditorVersionRailProps {
-  reportId: string;
+  reportId?: string;
   isOwner: boolean;
   collaborators: CollaboratorItem[];
   activePresence: ActivePresenceUser[];
   trackedChanges: TrackedChange[];
   versions: DocumentVersionItem[];
   isLoadingVersions?: boolean;
+  activeChangeId?: string | null;
+  onSelectChange?: (id: string) => void;
   onAcceptChange: (change: TrackedChange) => void;
   onRejectChange: (change: TrackedChange) => void;
   onAcceptAll: () => void;
@@ -55,6 +57,8 @@ export default function EditorVersionRail({
   trackedChanges,
   versions,
   isLoadingVersions = false,
+  activeChangeId,
+  onSelectChange,
   onAcceptChange,
   onRejectChange,
   onAcceptAll,
@@ -355,12 +359,11 @@ export default function EditorVersionRail({
                 <EditorSuggestionCard
                   key={change.id}
                   change={change}
-                  isActive={selectedChangeId === change.id}
+                  isActive={(activeChangeId ?? selectedChangeId) === change.id}
                   onSelect={(id) => {
                     setSelectedChangeId(id);
-                    if (onHighlightChangeInDoc) {
-                      onHighlightChangeInDoc(id);
-                    }
+                    if (onSelectChange) onSelectChange(id);
+                    if (onHighlightChangeInDoc) onHighlightChangeInDoc(id);
                   }}
                   onAccept={() => onAcceptChange(change)}
                   onReject={() => onRejectChange(change)}
