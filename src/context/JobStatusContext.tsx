@@ -1,7 +1,7 @@
 /* This module intentionally exports the context hook alongside its provider.
    Keep Fast Refresh checks scoped to component-only modules. */
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 
 export type JobStatus = 'idle' | 'uploading' | 'completed' | 'failed';
 
@@ -16,14 +16,24 @@ export interface JobEntry {
   finishedAt?: number;
   /** true until the user opens the notification panel */
   unread: boolean;
+  /** 0 - 100 percentage */
+  progress?: number;
+  /** descriptive current stage */
+  stage?: string;
 }
 
 export interface JobStatusContextProps {
   jobs: JobEntry[];
   /** Create or update a job entry */
-  addJob: (id: string, status: JobStatus, label: string, type: JobType) => void;
+  addJob: (id: string, status: JobStatus, label: string, type: JobType, progress?: number, stage?: string) => void;
   /** Update only the status (and finishedAt) of an existing job */
   updateJob: (id: string, status: JobStatus) => void;
+  /** Update progress percentage and stage */
+  updateProgress: (id: string, progress: number, stage?: string) => void;
+  /** Register a cancellation callback for an in-flight job */
+  registerCancelHandler: (id: string, handler: () => void) => void;
+  /** Cancel an active job */
+  cancelJob: (id: string) => void;
   /** Remove a job entirely */
   clearJob: (jobId: string) => void;
   /** Clear all terminal (completed/failed) jobs */
@@ -46,8 +56,13 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
   children,
 }) => {
   const [jobs, setJobs] = useState<JobEntry[]>([]);
+  const cancelHandlersRef = useRef<Map<string, () => void>>(new Map());
 
-  const addJob = useCallback((id: string, status: JobStatus, label: string, type: JobType) => {
+  const registerCancelHandler = useCallback((id: string, handler: () => void) => {
+    cancelHandlersRef.current.set(id, handler);
+  }, []);
+
+  const addJob = useCallback((id: string, status: JobStatus, label: string, type: JobType, progress?: number, stage?: string) => {
     setJobs(prev => {
       const existing = prev.find(j => j.id === id);
       const terminal = status === 'completed' || status === 'failed';
@@ -61,6 +76,8 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
                 type,
                 finishedAt: terminal ? Date.now() : j.finishedAt,
                 unread: terminal ? true : j.unread,
+                progress: progress !== undefined ? progress : j.progress,
+                stage: stage !== undefined ? stage : j.stage,
               }
             : j,
         );
@@ -74,12 +91,54 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
           type,
           finishedAt: terminal ? Date.now() : undefined,
           unread: terminal,
+          progress: progress ?? 0,
+          stage: stage ?? 'Menunggu antrean...',
         },
       ];
     });
   }, []);
 
+  const updateProgress = useCallback((id: string, progress: number, stage?: string) => {
+    setJobs(prev =>
+      prev.map(j => {
+        if (j.id !== id) return j;
+        return {
+          ...j,
+          progress: Math.max(0, Math.min(100, Math.round(progress))),
+          stage: stage !== undefined ? stage : j.stage,
+        };
+      })
+    );
+  }, []);
+
+  const cancelJob = useCallback((id: string) => {
+    const handler = cancelHandlersRef.current.get(id);
+    if (handler) {
+      try {
+        handler();
+      } catch (e) {
+        console.error('Cancel handler error:', e);
+      }
+      cancelHandlersRef.current.delete(id);
+    }
+    setJobs(prev =>
+      prev.map(j => {
+        if (j.id !== id) return j;
+        return {
+          ...j,
+          status: 'failed',
+          stage: 'Dibatalkan pengguna',
+          finishedAt: Date.now(),
+          unread: true,
+        };
+      })
+    );
+  }, []);
+
   const updateJob = useCallback((id: string, status: JobStatus) => {
+    if (status === 'completed' || status === 'failed') {
+      cancelHandlersRef.current.delete(id);
+    }
     setJobs(prev =>
       prev.map(j => {
         if (j.id !== id) return j;
@@ -89,12 +148,19 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
           status,
           finishedAt: terminal ? Date.now() : j.finishedAt,
           unread: terminal ? true : j.unread,
+          progress: terminal ? 100 : j.progress,
+          stage: status === 'completed'
+            ? 'Selesai'
+            : status === 'failed'
+              ? (j.stage === 'Dibatalkan pengguna' ? 'Dibatalkan pengguna' : 'Gagal diproses')
+              : j.stage,
         };
       }),
     );
   }, []);
 
   const clearJob = useCallback((id: string) => {
+    cancelHandlersRef.current.delete(id);
     setJobs(prev => prev.filter(j => j.id !== id));
   }, []);
 
@@ -131,7 +197,20 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
 
   return (
     <JobStatusContext.Provider
-      value={{ jobs, addJob, updateJob, clearJob, clearFinished, markAllRead, unreadCount, addStatus, clearStatus }}
+      value={{
+        jobs,
+        addJob,
+        updateJob,
+        updateProgress,
+        registerCancelHandler,
+        cancelJob,
+        clearJob,
+        clearFinished,
+        markAllRead,
+        unreadCount,
+        addStatus,
+        clearStatus,
+      }}
     >
       {children}
     </JobStatusContext.Provider>

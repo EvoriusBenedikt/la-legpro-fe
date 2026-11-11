@@ -11,7 +11,6 @@ import type { PendingAttachment } from './ChatAttachments';
 import { getSettings, type Locale } from '../settings';
 import { useStrings, useLocale, fill, msg, STRINGS, GREETING_POOLS, type Dict, type Msg, type StringKey } from '../i18n';
 import { useAuth } from '../hooks/useAuth';
-import { useJobStatus } from '../context/JobStatusContext';
 import { useContractUpload } from '../hooks/useContractUpload';
 import DocumentDrawer from './DocumentDrawer';
 import LoadingOrb from './LoadingOrb';
@@ -301,7 +300,6 @@ const ATTACH_MAX_PER_MESSAGE = 4;
    time (route-based rendering). */
 interface InFlightEntry {
   controller: AbortController;
-  jobId: string | undefined;
   startedAt: number;
 }
 const inFlightGenerations = new Map<string, InFlightEntry>();
@@ -327,12 +325,18 @@ function createConversation(autoTitleN?: number): Conversation {
   };
 }
 
-export default function LegalOpinion({ scope }: { scope?: string }) {
+export interface LegalOpinionProps {
+  scope?: string;
+  reportId?: string;
+  documentTitle?: string;
+}
+
+export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOpinionProps) {
   const t = useStrings();
   const locale = useLocale();
   const { user } = useAuth();
-  const { addJob, updateJob, clearJob } = useJobStatus();
   const { notify } = useContractUpload();
+  const docReportId = reportId || (scope?.startsWith('doc:') ? scope.slice(4) : undefined);
   const storageKeys = useMemo(() => storageKeysFor(user?.username, scope), [user?.username, scope]);
   const [conversations, setConversations] = useState<Conversation[]>(() => {
     // One-time migration: adopt the pre-fix origin-wide history for the
@@ -852,7 +856,7 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
      abort controller immediately on mount. Toast notifications land whether
      or not the component is mounted (notify comes from UploadProvider, which
      lives above the router). */
-  const runGeneration = async (conversationId: string, prefix: Message[], jobId?: string) => {
+  const runGeneration = async (conversationId: string, prefix: Message[]) => {
     setIsLoading(true);
     setElapsed(0);
     const controller = new AbortController();
@@ -862,7 +866,7 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
     // mount can find the entry immediately.
     // This timestamp belongs to the async request registry, not render output.
     // eslint-disable-next-line react-hooks/purity
-    inFlightGenerations.set(conversationId, { controller, jobId, startedAt: Date.now() });
+    inFlightGenerations.set(conversationId, { controller, startedAt: Date.now() });
 
     /* persistConversationUpdate: applies an updater to the conversation
        whether or not the component is still mounted.
@@ -900,7 +904,33 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
               can still recall the files; absent on pre-feature history. */
           ...(msg.attachment_ids?.length ? { attachment_ids: msg.attachment_ids } : {})
         }));
-      const response = await api.post('/api/chat', { messages: apiMessages }, {
+      let editorContext: Record<string, any> | undefined;
+      if (docReportId) {
+        try {
+          const draftRaw = localStorage.getItem(`la_editor_draft:${docReportId}`);
+          const commentsRaw = localStorage.getItem(`la_editor_comments:${docReportId}`);
+          if (draftRaw || commentsRaw) {
+            editorContext = {
+              has_local_draft: Boolean(draftRaw),
+              has_local_comments: Boolean(commentsRaw),
+            };
+          }
+        } catch {
+          // ignore localStorage access errors
+        }
+      }
+
+      const payload: Record<string, any> = {
+        messages: apiMessages,
+      };
+      if (docReportId) {
+        payload.report_id = docReportId;
+        if (editorContext) {
+          payload.editor_context = editorContext;
+        }
+      }
+
+      const response = await api.post('/api/chat', payload, {
         timeout: CHAT_TIMEOUT_MS,
         signal: controller.signal
       });
@@ -935,7 +965,6 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
           ]
         };
       });
-      if (jobId) updateJob(jobId, 'completed');
       /* Background-completion toast: only fires when the user navigated away
          while the request was running. The toast lands in the same tab via
          UploadProvider (which lives above the router and is always mounted),
@@ -954,7 +983,6 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
         errorKey = 'opErrorAborted';
       } else if (isTimeoutError(error)) {
         errorKey = 'opErrorTimeout';
-        errorParams = { s: Math.round(CHAT_TIMEOUT_MS / 1000) };
       } else if (isNetworkError(error)) {
         errorKey = 'opErrorNetwork';
       }
@@ -975,12 +1003,6 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
           }
         ]
       }));
-      // Don't notify on intentional abort — only real failures.
-      // On abort, remove the in-flight job entirely (user cancelled it).
-      if (jobId) {
-        if (isAbortError(error)) clearJob(jobId);
-        else updateJob(jobId, 'failed');
-      }
       if (!mountedRef.current && !isAbortError(error)) {
         notify('error', { key: 'opNotifyFailed' }, 12000);
       }
@@ -1274,9 +1296,7 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
       .then((metas) => setAttachState({ convId: activeConversation.id, metas }))
       .catch(() => undefined);
 
-    const opJobId = `opinion-${now}`;
-    addJob(opJobId, 'uploading', userContent.slice(0, 48) || t.notifTypeOpinion, 'opinion');
-    await runGeneration(activeConversation.id, [...existingMessages, userMessage], opJobId);
+    await runGeneration(activeConversation.id, [...existingMessages, userMessage]);
   };
 
   /* Claude-style message actions (2026-10-01 review). Copy writes the raw
@@ -1543,13 +1563,57 @@ export default function LegalOpinion({ scope }: { scope?: string }) {
                     heights. */}
                 <BotIdentity size={88} state={botState} />
                 <div className="greeting-hero-text markdown-body">
+                  {documentTitle && (
+                    <div className="doc-scope-pill">
+                      <FileText size={13} aria-hidden="true" />
+                      <span>{documentTitle}</span>
+                    </div>
+                  )}
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {normalizeMarkdown(
                       messages.length === 0
-                        ? greetingContent(locale, greetingVariant(activeConversationId))
+                        ? (documentTitle
+                            ? (locale === 'en'
+                                ? `## Document Assistant: ${documentTitle}\nI have loaded the full compliance report, at-risk clauses, and editor situation for this contract. Ask me anything!`
+                                : `## Asisten Dokumen: ${documentTitle}\nSaya telah memuat identitas perjanjian, skor kepatuhan, pasal berisiko/fatal, dan catatan draf editor untuk kontrak ini. Silakan tanyakan apa saja!`)
+                            : greetingContent(locale, greetingVariant(activeConversationId)))
                         : messages[0].content
                     )}
                   </ReactMarkdown>
+                  {messages.length === 0 && documentTitle && (
+                    <div className="doc-suggestion-chips">
+                      <button
+                        type="button"
+                        className="doc-suggestion-chip"
+                        onClick={() => {
+                          setInput(locale === 'en' ? 'What is the compliance score and overall risk breakdown?' : 'Berapa skor kepatuhan dan rincian risikonya?');
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        {locale === 'en' ? '📊 Compliance Score & Breakdown' : '📊 Skor Kepatuhan & Risiko'}
+                      </button>
+                      <button
+                        type="button"
+                        className="doc-suggestion-chip"
+                        onClick={() => {
+                          setInput(locale === 'en' ? 'Which clauses are at risk or fatal, and what are the recommendations?' : 'Klausul apa saja yang berisiko atau fatal beserta rekomendasinya?');
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        {locale === 'en' ? '⚠️ Problematic Clauses & Fixes' : '⚠️ Klausul Beresiko & Rekomendasi'}
+                      </button>
+                      <button
+                        type="button"
+                        className="doc-suggestion-chip"
+                        onClick={() => {
+                          setInput(locale === 'en' ? 'What changes, comments, or drafts are in the editor right now?' : 'Apa situasi draf revisi, catatan, atau perubahan di editor saat ini?');
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        {locale === 'en' ? '✏️ Current Editor Situation' : '✏️ Situasi & Revisi di Editor'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1911,18 +1975,20 @@ function SourceAccordion({ source, index, messageId, onOpenDocument }: { source:
       </button>
 
       <div className="evidence-content" id={contentId}>
-        <div className="evidence-snippet">
-          {source.snippet}
-        </div>
-        <div className="evidence-open-row">
-          <button
-            type="button"
-            className="evidence-open-btn"
-            onClick={() => onOpenDocument(source)}
-          >
-            <Link2 size={12} />
-            {t.opOpenDoc}
-          </button>
+        <div className="evidence-content-inner">
+          <div className="evidence-snippet">
+            {source.snippet}
+          </div>
+          <div className="evidence-open-row">
+            <button
+              type="button"
+              className="evidence-open-btn"
+              onClick={() => onOpenDocument(source)}
+            >
+              <Link2 size={12} />
+              {t.opOpenDoc}
+            </button>
+          </div>
         </div>
       </div>
     </div>

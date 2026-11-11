@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bell, CheckCircle2, XCircle, Loader2, X, Trash2 } from 'lucide-react';
+import { Bell, CheckCircle2, XCircle, Loader2, X, Trash2, Ban } from 'lucide-react';
 import { useJobStatus, type JobEntry, type JobType } from '../context/JobStatusContext';
 import { useStrings, fill, formatAgo, type Dict } from '../i18n';
+import { useDateFormatters } from '../format';
 
 /* ── helpers ── */
 function typeLabel(t: Dict, type: JobType): string {
@@ -24,31 +25,32 @@ function relativeTime(t: Dict, ts: number | undefined): string {
 
 /* ── component ── */
 export default function NotificationDock() {
-  const { jobs, unreadCount, markAllRead, clearJob, clearFinished } = useJobStatus();
+  const { jobs, unreadCount, markAllRead, clearJob, clearFinished, cancelJob } = useJobStatus();
+  const { locale } = useDateFormatters();
   const t = useStrings();
   const [open, setOpen] = useState(false);
   const btnRef  = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelPos, setPanelPos] = useState<{ top?: number; bottom?: number; left: number }>({ bottom: 0, left: 0 });
 
-  /* Position the panel above/beside the trigger button. The panel anchors
-     with `bottom` (above the bell) when the button sits in the lower half of
-     the viewport — the classic sidebar footer. When the trigger is in the
-     upper half (the pengguna topbar, FEAT phase-2c fix 2026-10-24: pressing
-     the bell there rendered the panel off-screen above the window) it
-     anchors with `top` and drops below the button. */
+  /* Position the panel above/beside the trigger button.
+     Panel width is 380px. If trigger is in the right half of the window
+     (pengguna topbar), right-align to the button; if in the left half
+     (sidebar footer), drop beside it. */
   const reposition = () => {
     if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    /* Clamp left so the 300px panel stays on screen (FEAT phase-1, 2026-10-23:
-       the dock also renders inside the pengguna home topbar where the bell
-       sits near the right viewport edge; in the sidebar footer the clamp
-       never engages because the bell is at x≈44). */
-    const left = Math.min(r.right + 8, Math.max(8, window.innerWidth - 308));
+    const panelWidth = 380;
+    let left: number;
+    if (r.left > window.innerWidth / 2) {
+      left = Math.max(12, Math.min(r.right - panelWidth, window.innerWidth - panelWidth - 12));
+    } else {
+      left = Math.min(r.right + 8, window.innerWidth - panelWidth - 12);
+    }
     setPanelPos(
       r.top < window.innerHeight / 2
-        ? { top: r.bottom + 6, left }
-        : { bottom: window.innerHeight - r.top + 6, left },
+        ? { top: r.bottom + 8, left }
+        : { bottom: window.innerHeight - r.top + 8, left },
     );
   };
 
@@ -130,25 +132,50 @@ export default function NotificationDock() {
         <div className="notif-empty">{t.notifEmpty}</div>
       )}
 
-      {/* In-progress */}
+      {/* In-progress with live progress bar and Cancel button */}
       {activeJobs.length > 0 && (
         <div className="notif-section">
-          <div className="notif-section-label">{t.notifRunning}</div>
-          {activeJobs.map(job => (
-            <div key={job.id} className="notif-row notif-row--active">
-              {statusIcon(job.status)}
-              <div className="notif-text">
-                <span className="notif-label">{job.label}</span>
-                <span className="notif-meta">{typeLabel(t, job.type)}</span>
+          <div className="notif-section-label">
+            <span>{t.notifRunning}</span>
+            <span className="notif-count-pill">{activeJobs.length}</span>
+          </div>
+          {activeJobs.map(job => {
+            const pct = Math.max(4, Math.min(100, job.progress ?? 12));
+            return (
+              <div key={job.id} className="notif-job-card">
+                <div className="notif-job-header">
+                  <div className="notif-job-title-wrap">
+                    <Loader2 size={14} className="notif-icon--spin" aria-hidden />
+                    <span className="notif-job-title" title={job.label}>{job.label}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="notif-cancel-btn"
+                    onClick={() => cancelJob(job.id)}
+                    title={locale.startsWith('id') ? 'Batalkan proses' : 'Cancel process'}
+                    aria-label={locale.startsWith('id') ? `Batalkan ${job.label}` : `Cancel ${job.label}`}
+                  >
+                    <Ban size={11} aria-hidden />
+                    <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
+                  </button>
+                </div>
+
+                {/* Progress bar */}
+                <div className="notif-progress-track">
+                  <div
+                    className="notif-progress-bar"
+                    style={{ transform: `scaleX(${pct / 100})` }}
+                  />
+                </div>
+
+                {/* Stage and % */}
+                <div className="notif-job-footer">
+                  <span className="notif-job-stage">{job.stage || (locale.startsWith('id') ? 'Sedang memproses...' : 'Processing...')}</span>
+                  <span className="notif-job-pct">{pct}%</span>
+                </div>
               </div>
-              <button
-                type="button"
-                className="notif-dismiss"
-                onClick={() => clearJob(job.id)}
-                aria-label={t.notifRemove}
-              ><X size={11} /></button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

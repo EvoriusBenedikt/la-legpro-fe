@@ -102,6 +102,8 @@ export interface ChatFontOption {
 
 export const CHAT_FONTS: ChatFontOption[] = [
   { slug: 'default', label: 'Font tema (bawaan)', stack: '' },
+  { slug: 'lintasarta', label: 'Lintasarta Sans (Resmi)', stack: "'Lintasarta Sans', sans-serif" },
+  { slug: 'lintasarta-light', label: 'Lintasarta Sans Light', stack: "'Lintasarta Sans Light', 'Lintasarta Sans', sans-serif" },
   { slug: 'times', label: 'Times New Roman', stack: "'Times New Roman', Times, serif" },
   { slug: 'georgia', label: 'Georgia', stack: 'Georgia, serif' },
   { slug: 'arial', label: 'Arial', stack: 'Arial, Helvetica, sans-serif' },

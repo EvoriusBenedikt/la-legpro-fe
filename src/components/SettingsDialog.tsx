@@ -517,6 +517,9 @@ function SettingsDataSection() {
   const t = useStrings();
   const fileRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('');
+  // Two-step inline confirm (no nested modal: the settings panel already
+  // owns Escape/focus-trap); replaces native window.confirm.
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(getSettings(), null, 2)], {
@@ -586,21 +589,46 @@ function SettingsDataSection() {
       </Row>
       <Row id="set-reset" title={t.resetTitle} desc={t.resetDesc}>
         {({ describedBy }) => (
-          <button
-            type="button"
-            className="settings-link-btn settings-action-btn settings-link-btn--danger"
-            aria-describedby={describedBy}
-            onClick={() => {
-              if (window.confirm(t.resetConfirm)) {
-                resetSettings();
-                setStatus('');
-              }
-            }}
-          >
-            <RotateCcw size={14} /> {t.resetBtn}
-          </button>
+          confirmReset ? (
+            <div className="settings-control-group">
+              <button
+                type="button"
+                className="settings-link-btn settings-action-btn"
+                onClick={() => setConfirmReset(false)}
+                autoFocus
+              >
+                {t.cmCancel}
+              </button>
+              <button
+                type="button"
+                className="settings-link-btn settings-action-btn settings-link-btn--danger"
+                aria-describedby="set-reset-confirm"
+                onClick={() => {
+                  resetSettings();
+                  setStatus('');
+                  setConfirmReset(false);
+                }}
+              >
+                <RotateCcw size={14} /> {t.resetBtn}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="settings-link-btn settings-action-btn settings-link-btn--danger"
+              aria-describedby={describedBy}
+              onClick={() => setConfirmReset(true)}
+            >
+              <RotateCcw size={14} /> {t.resetBtn}
+            </button>
+          )
         )}
       </Row>
+      {confirmReset && (
+        <div className="settings-status" id="set-reset-confirm" role="alert">
+          {t.resetConfirm}
+        </div>
+      )}
       {status && (
         <div className="settings-status" role="status">
           {status}

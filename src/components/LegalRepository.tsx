@@ -12,6 +12,7 @@ import ComplianceResultsViewer, {
   type ComplianceSummary,
 } from './ComplianceResultsViewer';
 import ProtectedRoute from './ProtectedRoute';
+import { ConfirmDialog, type ConfirmState } from './ConfirmDialog';
 import api from '../services/api';
 import { useDateFormatters } from '../format';
 import { useStrings, msg, fill, statusLabel, STRINGS, getLocale, LocalizedError, type Msg, type StringKey } from '../i18n';
@@ -134,84 +135,6 @@ const shortJudul = (judul: string): string => {
   const cut = t.slice(0, 90);
   const sp = cut.lastIndexOf(' ');
   return (sp >= 45 ? cut.slice(0, sp) : cut.trimEnd()) + '…';
-};
-
-interface ConfirmState {
-  /* Msg, not text: a dialog left open across a language switch re-renders
-     in the new language (i18n rule: never store translated text). */
-  title: Msg;
-  body: Msg;
-  confirmLabel: Msg;
-  /** 'danger' (default) for destructive acts; 'primary' for reversible ones. */
-  confirmTone?: 'danger' | 'primary';
-  /** Resolves → dialog closes. Rejects → dialog stays open with the error
-      inline, so the user can retry or cancel with full context. */
-  onConfirm: () => Promise<void>;
-}
-
-/** System dialog standard (critique 2026-10-12 P1·1): replaces every native
-    confirm()/alert() destructive path with the house ConfirmDialog grammar —
-    same pattern as AdminDashboard and ContractMonitor (useDialogA11y trap +
-    .confirm-modal, pending state blocks Esc/backdrop mid-mutation, failures
-    surface inline instead of the dialog vanishing). */
-const ConfirmDialog = ({ state, onClose }: { state: ConfirmState; onClose: () => void }) => {
-  const t = useStrings();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<Msg | null>(null);
-
-  // Mounted only while open; Escape is a no-op mid-mutation so the dialog
-  // cannot vanish during the DELETE. Focus restores to the trigger on close.
-  useDialogA11y(true, pending ? () => undefined : onClose, dialogRef);
-
-  const runConfirm = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await state.onConfirm();
-      onClose();
-    } catch (e) {
-      // Stay open: the user sees why it failed and can retry or cancel.
-      setError(e instanceof LocalizedError ? e.msg : { key: 'errUnexpected' });
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <div
-      className="modal-overlay"
-      onMouseDown={e => { if (e.target === e.currentTarget && !pending) onClose(); }}
-    >
-      <div
-        ref={dialogRef}
-        className="confirm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="repo-confirm-title"
-        aria-busy={pending}
-        tabIndex={-1}
-      >
-        <h3 className="confirm-modal-title" id="repo-confirm-title">{msg(t, state.title)}</h3>
-        <p className="confirm-modal-body">{msg(t, state.body)}</p>
-        {error && <p className="confirm-modal-error" role="alert">{msg(t, error)}</p>}
-        <div className="confirm-modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={pending}>
-            {t.repoCancel}
-          </button>
-          <button
-            type="button"
-            className={`btn ${state.confirmTone === 'primary' ? 'btn-primary' : 'btn-danger'}`}
-            onClick={() => { void runConfirm(); }}
-            disabled={pending}
-          >
-            {pending && <Loader2 size={14} className="admin-spin" aria-hidden="true" />}
-            {pending ? t.repoWorking : msg(t, state.confirmLabel)}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 };
 
 export default function LegalRepository() {

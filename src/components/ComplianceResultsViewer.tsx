@@ -15,7 +15,9 @@ import {
   Copy,
   MapPin,
   Scale,
-  Sparkles
+  Sparkles,
+  MinusCircle,
+  PlusCircle
 } from 'lucide-react';
 import { useState, useMemo, useEffect } from 'react';
 import { useDateFormatters } from '../format';
@@ -31,6 +33,12 @@ export interface SupportingRegulation {
   teks: string;
 }
 
+export interface ClauseBullet {
+  poin: string;
+  alasan?: string;
+  dasar?: 'hukum' | 'komersial' | string;
+}
+
 export interface ComplianceResult {
   pasal: string;
   isi_pasal: string;
@@ -43,6 +51,12 @@ export interface ComplianceResult {
   judul?: string;
   deskripsi?: string;
   teks?: string;
+  /* Commercial position (2026-11-11). Optional: reports analyzed before this
+     feature carry none of these, and must keep rendering. */
+  kelebihan?: ClauseBullet[];
+  kekurangan?: ClauseBullet[];
+  posisi_perusahaan?: 'MENGUNTUNGKAN' | 'NETRAL' | 'MERUGIKAN' | string;
+  catatan_posisi?: string;
 }
 
 export interface ComplianceSummary {
@@ -58,6 +72,12 @@ export interface ComplianceSummary {
   fatal: number;
   tidak_diatur?: number;
   total_klausul?: number;
+  pihak_kita?: string;
+  peran_kita?: string | null;
+  klausul_menguntungkan?: number;
+  klausul_merugikan?: number;
+  klausul_netral?: number;
+  skor_posisi?: number;
 }
 
 interface ComplianceResultsViewerProps {
@@ -74,6 +94,33 @@ const RISK_RANK: Record<string, number> = {
   BERESIKO: 1,
   SESUAI: 2,
   'TIDAK DIATUR': 3,
+};
+
+// Lower is worse, so "most unfavourable first" is a plain ascending sort.
+const POSITION_RANK: Record<string, number> = {
+  MERUGIKAN: 0,
+  NETRAL: 1,
+  MENGUNTUNGKAN: 2,
+};
+
+/* `undefined` means the report was analyzed before the commercial-position
+   feature existed. An explicit NETRAL is a judgement and must render as such. */
+const hasPosition = (item: ComplianceResult) => item.posisi_perusahaan !== undefined;
+
+const positionLabel = (t: ReturnType<typeof useStrings>, posisi?: string) => {
+  switch (posisi) {
+    case 'MENGUNTUNGKAN': return t.crNetPositive;
+    case 'MERUGIKAN': return t.crNetNegative;
+    default: return t.crNetNeutral;
+  }
+};
+
+const positionClass = (posisi?: string) => {
+  switch (posisi) {
+    case 'MENGUNTUNGKAN': return 'position-chip--positive';
+    case 'MERUGIKAN': return 'position-chip--negative';
+    default: return 'position-chip--neutral';
+  }
 };
 
 export default function ComplianceResultsViewer({
@@ -111,11 +158,15 @@ export default function ComplianceResultsViewer({
 
   // Filter and Sort states
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'FATAL' | 'BERESIKO' | 'SESUAI' | 'TIDAK DIATUR'>('ALL');
-  const [sortBy, setSortBy] = useState<'RISK' | 'NATURAL'>('RISK');
+  const [sortBy, setSortBy] = useState<'RISK' | 'NATURAL' | 'POSITION_WORST' | 'POSITION_BEST'>('RISK');
 
   // Compute dynamic tallies from results array for self-healing accuracy
   const tallies = useMemo(() => {
-    if (!results) return { fatal: 0, beresiko: 0, sesuai: 0, tidakDiatur: 0, total: 0, regulatedCount: 0, isUnregulated: false };
+    const empty = {
+      fatal: 0, beresiko: 0, sesuai: 0, tidakDiatur: 0, total: 0, regulatedCount: 0,
+      isUnregulated: false, menguntungkan: 0, merugikan: 0, netral: 0, anyPosition: false,
+    };
+    if (!results) return empty;
     const fatal = results.filter(r => r.status === 'FATAL').length;
     const beresiko = results.filter(r => r.status === 'BERESIKO').length;
     const sesuai = results.filter(r => r.status === 'SESUAI').length;
@@ -123,7 +174,14 @@ export default function ComplianceResultsViewer({
     const total = results.length;
     const regulatedCount = fatal + beresiko + sesuai;
     const isUnregulated = regulatedCount === 0 && total > 0;
-    return { fatal, beresiko, sesuai, tidakDiatur, total, regulatedCount, isUnregulated };
+    const assessed = results.filter(hasPosition);
+    const menguntungkan = assessed.filter(r => r.posisi_perusahaan === 'MENGUNTUNGKAN').length;
+    const merugikan = assessed.filter(r => r.posisi_perusahaan === 'MERUGIKAN').length;
+    return {
+      fatal, beresiko, sesuai, tidakDiatur, total, regulatedCount, isUnregulated,
+      menguntungkan, merugikan, netral: assessed.length - menguntungkan - merugikan,
+      anyPosition: assessed.length > 0,
+    };
   }, [results]);
 
   // Initial expanded set: open high risk items (FATAL, BERESIKO) by default.
@@ -206,6 +264,17 @@ export default function ComplianceResultsViewer({
       const rankA = RISK_RANK[a.item.status] ?? 4;
       const rankB = RISK_RANK[b.item.status] ?? 4;
       if (rankA !== rankB) return rankA - rankB;
+    } else if (sortBy === 'POSITION_WORST' || sortBy === 'POSITION_BEST') {
+      // Unassessed clauses always sink to the bottom: they carry no verdict.
+      if (hasPosition(a.item) !== hasPosition(b.item)) return hasPosition(a.item) ? -1 : 1;
+      const rankA = POSITION_RANK[a.item.posisi_perusahaan as string] ?? 1;
+      const rankB = POSITION_RANK[b.item.posisi_perusahaan as string] ?? 1;
+      if (rankA !== rankB) {
+        return sortBy === 'POSITION_WORST' ? rankB - rankA : rankA - rankB;
+      }
+      const riskA = RISK_RANK[a.item.status] ?? 4;
+      const riskB = RISK_RANK[b.item.status] ?? 4;
+      if (riskA !== riskB) return riskA - riskB;
     }
     return a.originalIndex - b.originalIndex;
   });
@@ -222,6 +291,10 @@ export default function ComplianceResultsViewer({
 
   // Score & Ring calculation
   const scoreNumber = summary?.skor_kepatuhan ?? (tallies.isUnregulated ? 100 : Math.round((tallies.sesuai / Math.max(tallies.regulatedCount, 1)) * 100));
+
+  // Commercial position score: -100 (all bad for us) .. +100 (all good).
+  const positionScore = summary?.skor_posisi
+    ?? Math.round(((tallies.menguntungkan - tallies.merugikan) / Math.max(tallies.total, 1)) * 100);
 
   const totalClauses = Math.max(tallies.total, 1);
   const fatalPct = (tallies.fatal / totalClauses) * 100;
@@ -319,6 +392,34 @@ export default function ComplianceResultsViewer({
               </button>
             </div>
 
+            {/* Commercial position — a SECOND axis. A clause can be fully
+                lawful and still one-sided, so this never feeds skor_kepatuhan. */}
+            {tallies.anyPosition && (
+              <div className="compliance-position-summary">
+                <span className="compliance-position-title">
+                  {t.crPositionTitle}
+                  {summary.pihak_kita && (
+                    <em className="compliance-position-for">
+                      {fill(t.crForCompany, { pihak: summary.peran_kita || summary.pihak_kita })}
+                    </em>
+                  )}
+                </span>
+                <span className="position-chip position-chip--positive">
+                  + {tallies.menguntungkan} {t.crNetPositive}
+                </span>
+                <span className="position-chip position-chip--negative">
+                  − {tallies.merugikan} {t.crNetNegative}
+                </span>
+                <span className="position-chip position-chip--neutral">
+                  = {tallies.netral} {t.crNetNeutral}
+                </span>
+                <span className="compliance-position-score" title={t.crPositionTitle}>
+                  {positionScore > 0 ? '+' : ''}{positionScore}
+                </span>
+                <span className="compliance-position-note">{t.crPositionNote}</span>
+              </div>
+            )}
+
             {/* Unregulated Contract Context Notice */}
             {tallies.isUnregulated && (
               <div className="unregulated-notice">
@@ -380,15 +481,23 @@ export default function ComplianceResultsViewer({
         </div>
 
         <div className="compliance-toolbar-actions">
-          <button
-            type="button"
-            className="compliance-action-btn"
-            onClick={() => setSortBy(prev => prev === 'RISK' ? 'NATURAL' : 'RISK')}
-            title="Ubah urutan penyajian klausul"
-          >
+          <label className="compliance-action-btn compliance-sort">
             <ArrowUpDown size={13} />
-            <span>{sortBy === 'RISK' ? (locale.startsWith('id') ? 'Prioritas Risiko' : 'Risk Priority') : (locale.startsWith('id') ? 'Urutan Pasal' : 'Article Order')}</span>
-          </button>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              aria-label={isIndo ? 'Urutkan klausul' : 'Sort clauses'}
+            >
+              <option value="RISK">{isIndo ? 'Prioritas Risiko' : 'Risk Priority'}</option>
+              {tallies.anyPosition && (
+                <>
+                  <option value="POSITION_WORST">{t.crSortWorst}</option>
+                  <option value="POSITION_BEST">{t.crSortBest}</option>
+                </>
+              )}
+              <option value="NATURAL">{isIndo ? 'Urutan Pasal' : 'Article Order'}</option>
+            </select>
+          </label>
 
           <button
             type="button"
@@ -401,6 +510,12 @@ export default function ComplianceResultsViewer({
           </button>
         </div>
       </div>
+
+      {/* Reports analyzed before this feature have no position data at all;
+          say so once instead of repeating it under every clause. */}
+      {!tallies.anyPosition && tallies.total > 0 && (
+        <div className="clause-position-pending">{t.crNotAssessed}</div>
+      )}
 
       {/* ── Side-by-Side Clause Accordions ── */}
       <div className="clause-audit-list">
@@ -462,6 +577,15 @@ export default function ComplianceResultsViewer({
                     <span className={['status-chip', getStatusChipClass(item.status)].join(' ')}>
                       {getStatusIcon(item.status, 13)} {statusLabel(t, item.status)}
                     </span>
+                    {hasPosition(item) && (
+                      <span
+                        className={`position-chip ${positionClass(item.posisi_perusahaan)}`}
+                        aria-label={fill(t.crNetAria, { posisi: positionLabel(t, item.posisi_perusahaan) })}
+                      >
+                        {item.posisi_perusahaan === 'MENGUNTUNGKAN' ? '+' : item.posisi_perusahaan === 'MERUGIKAN' ? '−' : '='}
+                        {' '}{positionLabel(t, item.posisi_perusahaan)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -531,7 +655,66 @@ export default function ComplianceResultsViewer({
                         </div>
                       </div>
 
-                      {/* 2. Structured Gap Analysis */}
+                      {/* 2. Pluses and minuses for OUR side (commercial axis) */}
+                      {hasPosition(item) ? (
+                        <div className="clause-procon">
+                          <div className="clause-procon-col clause-procon-col--plus">
+                            <div className="clause-procon-head">
+                              <PlusCircle size={14} aria-hidden="true" />
+                              <span>{t.crPlusTitle}</span>
+                              <span className="clause-procon-count">{item.kelebihan?.length ?? 0}</span>
+                            </div>
+                            {item.kelebihan && item.kelebihan.length > 0 ? (
+                              <ul className="clause-procon-list">
+                                {item.kelebihan.map((b, bIdx) => (
+                                  <li key={bIdx}>
+                                    <span className="clause-procon-point">{b.poin}</span>
+                                    {b.alasan && <span className="clause-procon-reason">{b.alasan}</span>}
+                                    <span className={`clause-basis clause-basis--${b.dasar === 'hukum' ? 'legal' : 'commercial'}`}>
+                                      {b.dasar === 'hukum' ? t.crBasisLegal : t.crBasisCommercial}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="clause-procon-empty">{t.crPlusEmpty}</p>
+                            )}
+                          </div>
+
+                          <div className="clause-procon-col clause-procon-col--minus">
+                            <div className="clause-procon-head">
+                              <MinusCircle size={14} aria-hidden="true" />
+                              <span>{t.crMinusTitle}</span>
+                              <span className="clause-procon-count">{item.kekurangan?.length ?? 0}</span>
+                            </div>
+                            {item.kekurangan && item.kekurangan.length > 0 ? (
+                              <ul className="clause-procon-list">
+                                {item.kekurangan.map((b, bIdx) => (
+                                  <li key={bIdx}>
+                                    <span className="clause-procon-point">{b.poin}</span>
+                                    {b.alasan && <span className="clause-procon-reason">{b.alasan}</span>}
+                                    <span className={`clause-basis clause-basis--${b.dasar === 'hukum' ? 'legal' : 'commercial'}`}>
+                                      {b.dasar === 'hukum' ? t.crBasisLegal : t.crBasisCommercial}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="clause-procon-empty">{t.crMinusEmpty}</p>
+                            )}
+                          </div>
+
+                          {item.catatan_posisi && (
+                            <p className="clause-procon-note">{item.catatan_posisi}</p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="clause-position-pending clause-position-pending--inline">
+                          {t.crNotAssessed}
+                        </div>
+                      )}
+
+                      {/* 3. Structured Gap Analysis */}
                       <div className={`clause-gap-banner clause-gap-banner--${item.status?.toLowerCase().replace(/\s+/g, '-')}`}>
                         <div className="clause-gap-title">
                           {item.status === 'SESUAI' ? (

@@ -28,6 +28,31 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+@font-face {
+  font-family: 'Lintasarta Sans';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/LintasartaSansVF.ttf') format('truetype-variations'),
+       url('../assets/fonts/LintasartaSansVF.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Lintasarta Sans';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
+}
+
+@font-face {
+  font-family: 'Lintasarta Sans Light';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
+}
+
 :root {
   color-scheme: light;   /* native controls (scrollbars, date inputs) follow the theme */
   --bg-base: #f8fafc;   /* lightest solid base surface; renamed from --bg-dark (dark-theme misnomer) 2026-09-25 */
@@ -103,6 +128,8 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 24px; /* composer tier (2026-10-12): the floating chat composer card; formalizes the 24px the sidebar pill and Maker card already carried ad hoc */
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -136,8 +163,8 @@
   --text-secondary: #94a3b8;
 
   --accent-glow: rgba(59, 130, 230, 0.25);
-  --accent-color: #3b82f6;
-  --accent-hover: #60a5fa;
+  --accent-color: #60a5fa;  /* softened to 400-level tint: guarantees >=5.3:1 on dark glass */
+  --accent-hover: #93c5fd;
   /* --gradient-brand intentionally unchanged: the deep-blue brand
      gradient (auth panel, hero headers, white text) reads correctly
      on both themes. */

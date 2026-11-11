@@ -1,0 +1,324 @@
+/* Windows 11 Acrylic Glass Context Menu & Flyout */
+
+.win11-menu-portal {
+  min-width: 236px;
+  max-width: 260px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 16px 36px rgba(15, 23, 42, 0.16),
+    0 3px 10px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  animation: win11MenuIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: top left;
+  user-select: none;
+  font-family: inherit;
+}
+
+:root[data-theme="dark"] .win11-menu-portal {
+  background: rgba(28, 33, 46, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 20px 42px rgba(0, 0, 0, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+@keyframes win11MenuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ── Top Quick Actions Bar (Rename, Download, Delete) ── */
+.win11-quick-bar {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: rgba(0, 0, 0, 0.02);
+  border-radius: 7px;
+}
+
+:root[data-theme="dark"] .win11-quick-bar {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.win11-quick-btn {
+  flex: 1;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 48px;
+  padding: 5px 2px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.68rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.win11-quick-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  border-color: rgba(0, 0, 0, 0.04);
+}
+
+:root[data-theme="dark"] .win11-quick-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.win11-quick-btn--danger:hover {
+  color: #f43f5e;
+  background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(244, 63, 94, 0.2);
+}
+
+/* ── Divider ── */
+.win11-divider {
+  height: 1px;
+  margin: 5px 4px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="dark"] .win11-divider {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ── Vertical Menu List ── */
+.win11-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.win11-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+  transition: background 0.12s ease;
+}
+
+.win11-menu-item:hover,
+.win11-menu-item.is-active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="dark"] .win11-menu-item:hover,
+:root[data-theme="dark"] .win11-menu-item.is-active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.win11-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.win11-item-icon {
+  flex-shrink: 0;
+}
+
+.win11-item-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win11-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.win11-chevron {
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+/* ── Windows 11 Nested Submenu Flyout ── */
+.win11-submenu-flyout {
+  position: absolute;
+  top: -4px;
+  width: 220px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow:
+    0 16px 36px rgba(15, 23, 42, 0.18),
+    0 3px 10px rgba(15, 23, 42, 0.08);
+  z-index: 10001;
+  animation: win11SubmenuIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="dark"] .win11-submenu-flyout {
+  background: rgba(28, 33, 46, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 20px 42px rgba(0, 0, 0, 0.5),
+    0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.win11-submenu--right {
+  left: calc(100% + 6px);
+}
+
+.win11-submenu--left {
+  right: calc(100% + 6px);
+}
+
+@keyframes win11SubmenuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateX(0);
+  }
+}
+
+.win11-submenu-header {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  padding: 4px 8px 6px 8px;
+}
+
+.win11-submenu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.win11-submenu-item:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="dark"] .win11-submenu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.win11-submenu-item.is-selected {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.18);
+}
+
+:root[data-theme="dark"] .win11-submenu-item.is-selected {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.win11-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.win11-submenu-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.win11-submenu-label {
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.win11-submenu-desc {
+  font-size: 0.65rem;
+  color: var(--text-secondary);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win11-check {
+  color: var(--accent-color);
+}
+
+/* ── Menu Anchor in Table Row ── */
+.win11-menu-anchor {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+}
+
+.nb-row-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.nb-row-more-btn:hover,
+.nb-row-more-btn.is-active {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-primary);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="dark"] .nb-row-more-btn:hover,
+:root[data-theme="dark"] .nb-row-more-btn.is-active {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+

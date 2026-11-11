@@ -16,9 +16,9 @@ import { apiErrorMsg } from '../apiErrors';
 import { useDateFormatters } from '../format';
 import { useStrings, fill, msg, plural, statusLabel, LocalizedError, type Msg, type StringKey } from '../i18n';
 import { useAuth } from '../hooks/useAuth';
-import { useDialogA11y } from '../hooks/useDialogA11y';
 import LoadingOrb from './LoadingOrb';
 import AdminAccessGrants from './AdminAccessGrants';
+import { ConfirmDialog, type ConfirmState } from './ConfirmDialog';
 
 interface StatusDoc {
   id: number;
@@ -102,20 +102,6 @@ interface StatusCardProps {
   icon: React.ReactNode;
   docs: StatusDoc[];
   totalDocs: number;
-}
-
-interface ConfirmState {
-  /** Msgs, not text: the dialog resolves them while rendering, so a language
-      switch while it is open re-renders it in the new language. */
-  title: Msg;
-  body: Msg;
-  confirmLabel: Msg;
-  /** 'danger' (default) for destructive acts; 'primary' for reversible ones
-      (reactivating an account, changing a role). */
-  confirmTone?: 'danger' | 'primary';
-  /** Resolves ? dialog closes. Rejects ? dialog stays open with the error
-      inline, so the admin can retry or cancel with full context. */
-  onConfirm: () => Promise<void>;
 }
 
 /** Must match DOC_DETAILS_LIMIT in la-legpro-be/api/routers/admin.py. */
@@ -296,75 +282,6 @@ const StatusCard = ({ id, labelKey, value, tone, icon, docs, totalDocs }: Status
   );
 };
 
-/** System-consistent confirmation dialog (mirrors LegalOpinion's AppDialog
-    pattern): replaces window.confirm for the destructive FR-30 actions.
-    Hardened 2026-10-06 (critique P2): Esc / focus-in / focus-restore /
-    Tab-trap come from the shared useDialogA11y hook (same behavior as
-    SettingsDialog and the repository modals), the dialog stays open in a
-    pending state until the mutation settles, and a rejected mutation
-    surfaces inline instead of vanishing behind a dialog that closed too
-    early. */
-const ConfirmDialog = ({ state, onClose }: { state: ConfirmState; onClose: () => void }) => {
-  const t = useStrings();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<Msg | null>(null);
-
-  // Mounted only while open, so `open` is a constant true. While a mutation
-  // is in flight Escape gets a no-op handler � the dialog cannot vanish
-  // mid-action � and the backdrop mousedown below ignores clicks for the
-  // same reason. The hook restores focus to the trigger on unmount.
-  useDialogA11y(true, pending ? () => undefined : onClose, dialogRef);
-
-  const runConfirm = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await state.onConfirm();
-      onClose();
-    } catch (e) {
-      // Stay open: the admin sees why it failed and can retry or cancel.
-      setError(e instanceof LocalizedError ? e.msg : { key: 'errUnexpected' });
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <div
-      className="modal-overlay"
-      onMouseDown={e => { if (e.target === e.currentTarget && !pending) onClose(); }}
-    >
-      <div
-        ref={dialogRef}
-        className="confirm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="admin-confirm-title"
-        aria-busy={pending}
-        tabIndex={-1}
-      >
-        <h3 className="confirm-modal-title" id="admin-confirm-title">{msg(t, state.title)}</h3>
-        <p className="confirm-modal-body">{msg(t, state.body)}</p>
-        {error && <p className="confirm-modal-error" role="alert">{msg(t, error)}</p>}
-        <div className="confirm-modal-actions">
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={pending}>
-            {t.admCancel}
-          </button>
-          <button
-            type="button"
-            className={`btn ${state.confirmTone === 'primary' ? 'btn-primary' : 'btn-danger'}`}
-            onClick={() => { void runConfirm(); }}
-            disabled={pending}
-          >
-            {pending && <Loader2 size={14} className="admin-spin" aria-hidden="true" />}
-            {pending ? t.admWorking : msg(t, state.confirmLabel)}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
 
 /** Fixed-position tooltip portal for hint cells (2026-10-13 critique P2�4).
     The old CSS ::after hint painted inside `.compliance-table-wrap`

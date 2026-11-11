@@ -1,8 +1,9 @@
 import { useState, useRef } from 'react';
-import { FileText, Upload, UploadCloud, X } from 'lucide-react';
+import { FileText, Plus, Trash2, Upload, UploadCloud, X } from 'lucide-react';
 import { useContractUpload } from '../hooks/useContractUpload';
+import type { PihakKita } from '../hooks/useContractUpload';
 import { useDialogA11y } from '../hooks/useDialogA11y';
-import { useStrings, msg, type Msg } from '../i18n';
+import { useStrings, fill, msg, type Msg } from '../i18n';
 
 interface ContractUploadModalProps {
   /** Close the modal (close button, overlay click, Escape) */
@@ -20,67 +21,114 @@ interface ContractUploadModalProps {
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const ALLOWED_EXT = /\.(pdf|docx|xlsx|pptx|jpe?g|png|txt)$/i;
 
-/* Upload flow of the former Compliance Checker page, rendered as an
-   accessible modal on top of the Contracts page. Submitting hands the file
-   to the ContractUploadContext, which runs analyze → save-to-history as a
-   background job (survives route changes, toasts on completion, listed in
-   the page's Riwayat Analisis panel) — the modal closes immediately.
-   One consistent term: "Upload Dokumen". */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/* Upload flow supporting batch and single document uploads. Submitting hands
+   the batch of files to the ContractUploadContext worker queue, which runs
+   analyze → save-to-history sequentially in the background — surviving route
+   changes and updating the workspace list as each finishes. */
 export default function ContractUploadModal({ onClose, notebookId }: ContractUploadModalProps) {
-  const { startUpload } = useContractUpload();
+  const { startBatchUpload } = useContractUpload();
   const t = useStrings();
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [useOCR, setUseOCR] = useState(false);
+  /* Whose side the plus/minus scoring is for (2026-11-11). Defaults to the
+     first party; the user can flip it per upload, which is also how they
+     change sides later (re-upload). */
+  const [pihakKita, setPihakKita] = useState<PihakKita>('pertama');
+  const [peranKita, setPeranKita] = useState('');
   const [dragOver, setDragOver] = useState(false);
-  // A Msg (key + params), not text, so the error follows a language switch.
   const [fileError, setFileError] = useState<Msg | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
-  // Shared dialog behavior: Escape closes, focus moves into the panel on
-  // open, Tab is trapped, focus restores on unmount — the same hook the
-  // system dialogs use (the panel's hidden file input is skipped by the
-  // hook's visible-rect filter).
   useDialogA11y(true, onClose, dialogRef);
 
-  const acceptFile = (candidate: File) => {
-    if (!ALLOWED_EXT.test(candidate.name)) {
+  const acceptFiles = (candidates: FileList | File[]) => {
+    const list = Array.from(candidates);
+    if (!list.length) return;
+
+    let rejectedFormat = false;
+    let rejectedSize: number | null = null;
+    const accepted: File[] = [];
+
+    list.forEach((candidate) => {
+      if (!ALLOWED_EXT.test(candidate.name)) {
+        rejectedFormat = true;
+        return;
+      }
+      if (candidate.size > MAX_FILE_BYTES) {
+        rejectedSize = Math.max(1, Math.round(candidate.size / (1024 * 1024)));
+        return;
+      }
+      accepted.push(candidate);
+    });
+
+    if (rejectedFormat) {
       setFileError({ key: 'cuErrFormat' });
-      return;
+    } else if (rejectedSize !== null) {
+      setFileError({ key: 'cuErrSize', params: { mb: rejectedSize } });
+    } else {
+      setFileError(null);
     }
-    if (candidate.size > MAX_FILE_BYTES) {
-      setFileError({ key: 'cuErrSize', params: { mb: Math.max(1, Math.round(candidate.size / (1024 * 1024))) } });
-      return;
+
+    if (accepted.length > 0) {
+      setFiles((prev) => {
+        const next = [...prev];
+        accepted.forEach((item) => {
+          if (!next.some((existing) => existing.name === item.name && existing.size === item.size)) {
+            next.push(item);
+          }
+        });
+        return next;
+      });
     }
-    setFileError(null);
-    setFile(candidate);
   };
 
-  const clearFile = () => {
-    setFile(null);
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    if (files.length <= 1) setFileError(null);
+  };
+
+  const clearFiles = () => {
+    setFiles([]);
     setFileError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      acceptFile(e.target.files[0]);
+      acceptFiles(e.target.files);
     }
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const dropped = e.dataTransfer.files?.[0];
-    if (dropped) acceptFile(dropped);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      acceptFiles(e.dataTransfer.files);
+    }
   };
 
   const handleSubmit = () => {
-    if (!file) return;
-    startUpload(file, useOCR, notebookId);
+    if (!files.length) return;
+    startBatchUpload(files, useOCR, notebookId, {
+      pihak: pihakKita,
+      peran: peranKita || null,
+    });
     onClose();
   };
+
+  const submitLabel =
+    files.length > 1
+      ? fill(t.cuBatchSubmit, { n: files.length })
+      : t.cuTitle;
 
   return (
     <div
@@ -110,37 +158,109 @@ export default function ContractUploadModal({ onClose, notebookId }: ContractUpl
           ref={fileInputRef}
           onChange={handleFileChange}
           accept=".pdf,.docx,.xlsx,.pptx,image/jpeg,image/png,text/plain"
+          multiple
           style={{ display: 'none' }}
         />
-        {/* Dropzone as a real button: click, Enter/Space, and drag & drop */}
-        <button
-          type="button"
-          className={`upload-box upload-box--modal${dragOver ? ' upload-box--dragover' : ''}`}
-          onClick={() => fileInputRef.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={handleDrop}
-        >
-          <UploadCloud size={40} className="upload-icon-main" />
-          <span className="upload-box-title">{t.cuBoxTitle}</span>
-          <span className="upload-box-hint">{t.cuBoxHint}</span>
-          {file && (
-            <span className="selected-file">
-              <FileText size={16} />
-              <span>{file.name}</span>
-            </span>
-          )}
-        </button>
-        {/* Clear control lives outside the dropzone button — a <button> cannot
-            nest another <button>, and "pick another file" was the only exit. */}
-        {file && (
-          <div className="upload-file-clear-row">
-            <button type="button" className="btn-modal-secondary upload-file-clear" onClick={clearFile}>
-              <X size={14} aria-hidden="true" /> {t.cuClearFile}
+
+        {files.length === 0 ? (
+          <button
+            type="button"
+            className={`upload-box upload-box--modal${dragOver ? ' upload-box--dragover' : ''}`}
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+          >
+            <UploadCloud size={40} className="upload-icon-main" />
+            <span className="upload-box-title">{t.cuBoxTitle}</span>
+            <span className="upload-box-hint">{t.cuBoxHint}</span>
+          </button>
+        ) : (
+          <div
+            className={`upload-batch-container${dragOver ? ' upload-box--dragover' : ''}`}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+          >
+            <div className="upload-batch-header">
+              <span>{fill(t.cuBatchSelected, { n: files.length })}</span>
+              <button type="button" className="upload-batch-clear-btn" onClick={clearFiles}>
+                {t.cuBatchClearAll}
+              </button>
+            </div>
+
+            <div className="upload-batch-list" role="list">
+              {files.map((f, idx) => (
+                <div key={`${f.name}-${f.size}-${idx}`} className="upload-batch-item" role="listitem">
+                  <div className="upload-batch-item-info">
+                    <FileText size={16} aria-hidden="true" style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
+                    <span className="upload-batch-item-name" title={f.name}>{f.name}</span>
+                    <span className="upload-batch-item-size">({formatFileSize(f.size)})</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="upload-batch-item-remove"
+                    onClick={() => removeFile(idx)}
+                    title={t.cuClearFile}
+                    aria-label={`${t.cuClearFile} ${f.name}`}
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="upload-batch-add-more"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Plus size={14} aria-hidden="true" /> {t.cuBatchAddMore}
             </button>
           </div>
         )}
+
         {fileError && <p className="upload-file-error" role="alert">{msg(t, fileError)}</p>}
+
+        {/* Whose side we score pluses/minuses for. A position, not a name:
+            the literal parties are only known after the backend metadata pass. */}
+        <fieldset className="upload-party">
+          <legend className="upload-party-legend">{t.cuPartyLegend}</legend>
+          <div className="upload-party-options">
+            <label className="upload-party-option">
+              <input
+                type="radio"
+                name="pihak-kita"
+                checked={pihakKita === 'pertama'}
+                onChange={() => setPihakKita('pertama')}
+              />
+              <span>{t.cuPartyFirst}</span>
+            </label>
+            <label className="upload-party-option">
+              <input
+                type="radio"
+                name="pihak-kita"
+                checked={pihakKita === 'kedua'}
+                onChange={() => setPihakKita('kedua')}
+              />
+              <span>{t.cuPartySecond}</span>
+            </label>
+            <label className="upload-party-role">
+              <span>{t.cuPeranLabel}</span>
+              <select
+                value={peranKita}
+                onChange={(e) => setPeranKita(e.target.value)}
+              >
+                <option value="">{t.cuPeranNone}</option>
+                <option value="Penyedia">{t.peranPenyedia}</option>
+                <option value="Pelanggan">{t.peranPelanggan}</option>
+                <option value="Pemberi Kerja">{t.peranPemberiKerja}</option>
+                <option value="Penerima Kerja">{t.peranPenerimaKerja}</option>
+              </select>
+            </label>
+          </div>
+          <p className="upload-party-note">{t.cuPartyNote}</p>
+        </fieldset>
 
         <label className="ocr-row">
           <input
@@ -157,15 +277,13 @@ export default function ContractUploadModal({ onClose, notebookId }: ContractUpl
 
         <div className="upload-modal-actions">
           <button className="btn-modal-secondary" onClick={onClose}>{t.cuCancel}</button>
-          {/* No inline colors: .upload-btn's ink-on-accent pairing is the
-              documented AA-safe face in both themes (theme-dark.css). */}
           <button
             className="upload-btn"
             onClick={handleSubmit}
-            disabled={!file}
+            disabled={files.length === 0}
           >
             <Upload size={18} />
-            {t.cuTitle}
+            {submitLabel}
           </button>
         </div>
       </div>

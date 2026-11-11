@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, FileEdit, FileText,
-  Pencil, Trash2,
+  GitCompare, Pencil, Trash2,
 } from 'lucide-react';
 import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
 import { useContractUpload } from '../hooks/useContractUpload';
@@ -28,6 +28,9 @@ import './PenggunaNotebook.css';
    fetched when the tool is actually pressed. */
 const LegalOpinion = lazy(() => import('./LegalOpinion'));
 const DocumentEditor = lazy(() => import('./editor/DocumentEditor'));
+/* Draft comparison (2026-11-11): only loaded when the user presses the
+   "compare drafts" action in the analysis header. */
+const DraftComparison = lazy(() => import('./DraftComparison'));
 
 type WorkspaceTool = 'preview' | 'chat' | 'editor';
 
@@ -88,6 +91,10 @@ export default function PenggunaWorkspace() {
   const { notify } = useContractUpload();
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  /* Draft comparison entry point: a draft is an uploaded file, so the action
+     only makes sense once the workspace holds at least two documents. */
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [draftCount, setDraftCount] = useState(1);
   const [pinTarget, setPinTarget] = useState<{ text?: string; title?: string; timestamp?: number } | null>(null);
   const docViewerRef = useRef<HTMLDivElement>(null);
 
@@ -165,6 +172,22 @@ export default function PenggunaWorkspace() {
         if (!cancelled) setIsLoading(false);
       }
     })();
+    return () => { cancelled = true; };
+  }, [reportId]);
+
+  /* How many drafts (uploaded files) live in this workspace? Only used to
+     decide whether the "compare drafts" action is offered. A failure here is
+     cosmetic — fall back to 1, i.e. hide the action. */
+  useEffect(() => {
+    if (!reportId) return;
+    let cancelled = false;
+    api.get(`/api/compliance-history/${reportId}/documents`)
+      .then((res) => {
+        if (cancelled) return;
+        const docs = Array.isArray(res.data?.documents) ? res.data.documents : [];
+        setDraftCount(docs.length);
+      })
+      .catch(() => { if (!cancelled) setDraftCount(1); });
     return () => { cancelled = true; };
   }, [reportId]);
 
@@ -271,6 +294,17 @@ export default function PenggunaWorkspace() {
               </div>
               <span className="nb-kicker nws-tools-kicker">{t.wsToolsKicker}</span>
               <nav className="nws-tools" aria-label={t.wsToolsKicker}>
+                {/* Rail order (2026-11-11): Analysis → Chatbot → Document
+                    Editor — the review flow runs analysis first, then asks
+                    questions about it, then edits. */}
+                <button className="nws-tool" type="button" onClick={scrollToAnalysis}>
+                  <span className="nws-tool-icon" aria-hidden="true"><ChartPie size={17} /></span>
+                  <span className="nws-tool-copy">
+                    <strong>{t.wsToolAnalysis}</strong>
+                    <small>{t.wsToolAnalysisSub}</small>
+                  </span>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </button>
                 <button
                   className="nws-tool"
                   type="button"
@@ -283,14 +317,6 @@ export default function PenggunaWorkspace() {
                   <span className="nws-tool-copy">
                     <strong>{t.wsToolChat}</strong>
                     <small>{t.wsToolChatSub}</small>
-                  </span>
-                  <ArrowUpRight size={15} aria-hidden="true" />
-                </button>
-                <button className="nws-tool" type="button" onClick={scrollToAnalysis}>
-                  <span className="nws-tool-icon" aria-hidden="true"><ChartPie size={17} /></span>
-                  <span className="nws-tool-copy">
-                    <strong>{t.wsToolAnalysis}</strong>
-                    <small>{t.wsToolAnalysisSub}</small>
                   </span>
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
@@ -444,7 +470,16 @@ export default function PenggunaWorkspace() {
                       filename={detail.filename}
                       summary={summary}
                       results={pasalResults}
-                      headerActions={null}
+                      headerActions={draftCount >= 2 ? (
+                        <button
+                          type="button"
+                          className="compliance-action-btn"
+                          onClick={() => setCompareOpen(true)}
+                        >
+                          <GitCompare size={13} aria-hidden="true" />
+                          <span>{t.wsCompareDrafts}</span>
+                        </button>
+                      ) : null}
                       onPinClause={handlePinClause}
                     />
                   </div>
@@ -463,11 +498,11 @@ export default function PenggunaWorkspace() {
             Hidden while the chat or editor view is open. */}
         {!isToolFullView && (
           <div className="ph-dock">
-            <button className="ph-dock-pill" type="button" onClick={() => setActiveTool('chat')}>
-              <Bot size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolChat}</span>
-            </button>
             <button className="ph-dock-pill ph-dock-pill--primary" type="button" onClick={scrollToAnalysis}>
               <ChartPie size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolAnalysis}</span>
+            </button>
+            <button className="ph-dock-pill" type="button" onClick={() => setActiveTool('chat')}>
+              <Bot size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolChat}</span>
             </button>
             <button className="ph-dock-pill" type="button" onClick={() => setActiveTool('editor')}>
               <FileEdit size={17} aria-hidden="true" /> <span className="ph-dock-pill-label">{t.wsToolEditor}</span>
@@ -488,6 +523,13 @@ export default function PenggunaWorkspace() {
           onClose={() => setDeleteOpen(false)}
           onConfirm={handleDelete}
         />
+      )}
+      {compareOpen && reportId && (
+        <Suspense fallback={null}>
+          {/* key: a different report is a different comparison, so the panel
+              remounts instead of showing the previous workspace's rows. */}
+          <DraftComparison key={reportId} reportId={reportId} onClose={() => setCompareOpen(false)} />
+        </Suspense>
       )}
     </PenggunaShell>
   );

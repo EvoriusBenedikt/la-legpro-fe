@@ -7,6 +7,18 @@ import type { Msg } from '../i18n';
    only components, so the provider file now keeps just UploadProvider and
    imports the context from here. */
 
+/** Whose side the analysis scores (2026-11-11). The modal asks for a
+    POSITION, not a name: the literal party names only exist after the
+    backend's metadata pass. */
+export type PihakKita = 'pertama' | 'kedua';
+
+export interface PartyChoice {
+  pihak: PihakKita;
+  /** One of the fixed role labels (Penyedia, Pelanggan, Pemberi Kerja,
+      Penerima Kerja) or null when the user skips it. */
+  peran?: string | null;
+}
+
 export interface UploadJob {
   id: string;
   filename: string;
@@ -33,7 +45,9 @@ export interface UploadJob {
 export interface ContractUploadContextType {
   jobs: UploadJob[];
   /** Queue an analyze → save-to-history job that keeps running across route changes */
-  startUpload: (file: File, useOCR: boolean, notebookId?: string) => void;
+  startUpload: (file: File, useOCR: boolean, notebookId?: string, party?: PartyChoice) => void;
+  /** Queue multiple files as background analyze → save-to-history jobs */
+  startBatchUpload: (files: File[], useOCR: boolean, notebookId?: string, party?: PartyChoice) => void;
   /** Re-run a failed job whose File is still held in memory (same session).
       Jobs restored from storage have no file left — the provider says so
       via toast instead of failing silently. */
@@ -42,7 +56,7 @@ export interface ContractUploadContextType {
   clearJobs: () => void;
   /** Push a message onto the shared toast stack; ttl defaults per kind
       (errors stay longer). Lets pages reuse the one notification system. */
-  notify: (kind: 'info' | 'success' | 'error', message: Msg, ttl?: number) => void;
+  notify: (kind: 'info' | 'success' | 'error', message: Msg | string, ttl?: number) => void;
   /** Listen for finished jobs (done or error); returns an unsubscribe function */
   subscribe: (listener: (job: UploadJob) => void) => () => void;
 }
