@@ -1,6 +1,7 @@
-import { Check, RotateCcw, User } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 import { useStrings } from '../../i18n';
 import { useDateFormatters } from '../../format';
+import { getAuthorColor } from './authorColors';
 
 export interface TrackedChange {
   id: string;
@@ -8,6 +9,7 @@ export interface TrackedChange {
   insertedText: string;
   deletedText: string;
   author: string;
+  colorIndex?: number;
   timestamp: string;
 }
 
@@ -30,6 +32,8 @@ export default function EditorSuggestionCard({
 }: EditorSuggestionCardProps) {
   const t = useStrings();
   const { formatDateTime } = useDateFormatters();
+  const theme = getAuthorColor(change.colorIndex, change.author);
+  const initials = (change.author || 'U').slice(0, 2).toUpperCase();
 
   const typeLabel =
     change.type === 'replace'
@@ -41,18 +45,36 @@ export default function EditorSuggestionCard({
   return (
     <div
       className={'ed-change-card' + (isActive ? ' ed-change-card--active' : '')}
+      style={{
+        borderLeftWidth: '3px',
+        borderLeftColor: theme.border,
+      }}
       onClick={() => onSelect(change.id)}
       role="group"
       aria-label={`${typeLabel}: ${change.author}`}
     >
       <div className="ed-change-head">
         <div className="ed-change-author">
-          <span className="ed-change-avatar" aria-hidden="true">
-            <User size={12} />
+          <span
+            className="ed-change-avatar font-bold text-[10px]"
+            style={{
+              backgroundColor: theme.badgeBg,
+              color: theme.text,
+            }}
+            aria-hidden="true"
+          >
+            {initials}
           </span>
           <strong className="ed-change-name">{change.author}</strong>
         </div>
-        <span className={'ed-change-badge ed-change-badge--' + change.type}>
+        <span
+          className="ed-change-badge"
+          style={{
+            backgroundColor: theme.bg,
+            color: theme.text,
+            borderColor: `${theme.border}40`,
+          }}
+        >
           {typeLabel}
         </span>
       </div>
@@ -66,7 +88,16 @@ export default function EditorSuggestionCard({
           <del className="ed-diff-del">{change.deletedText}</del>
         )}
         {change.insertedText && (
-          <ins className="ed-diff-ins">{change.insertedText}</ins>
+          <ins
+            className="ed-diff-ins"
+            style={{
+              backgroundColor: theme.bg,
+              borderBottomColor: theme.border,
+              color: theme.text,
+            }}
+          >
+            {change.insertedText}
+          </ins>
         )}
       </div>
 
