@@ -1042,7 +1042,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     if (isLoading || !promptText.trim()) return;
     const userMsg: Message = { id: Date.now(), role: 'user', content: promptText.trim() };
     const nextPrefix = [...messages, userMsg];
-    persistConversationUpdate((c) => ({ ...c, messages: nextPrefix }));
+    updateConversation(activeConversationId, (c) => ({ ...c, messages: nextPrefix }));
     void runGeneration(activeConversationId, nextPrefix);
   };
 
@@ -1795,7 +1795,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                           toolSteps={msg.tool_steps}
                           proposal={msg.action_proposal}
                           onProposalUpdated={(nextProposal) => {
-                            persistConversationUpdate((c) => ({
+                            updateConversation(activeConversationId, (c) => ({
                               ...c,
                               messages: c.messages.map((m) =>
                                 m.id === msg.id ? { ...m, action_proposal: nextProposal } : m
@@ -1902,7 +1902,6 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                     </div>
                   )}
                   {msg.role === 'ai' &&
-                    msg.kind !== 'error' &&
                     msg.kind !== 'greeting' &&
                     !isLoading &&
                     msg.id === messages[messages.length - 1]?.id && (
