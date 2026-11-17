@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Settings, X, ChevronRight, Palette, SunMoon, SlidersHorizontal,
   MessagesSquare, Sun, Moon, Monitor, Type, Languages,
-  CalendarDays, Settings2, Database, Download, Upload, RotateCcw, History,
+  CalendarDays, Settings2, Database, Download, Upload, RotateCcw, History, BookOpen,
 } from 'lucide-react';
 import { botAvatarTypes, type BotAvatarType } from 'bot-avatars';
 import { FlagId, FlagUs } from './LangFlags';
@@ -792,6 +792,19 @@ function JobsDataSection() {
   );
 }
 
+const LegalRepository = lazy(() => import('./LegalRepository'));
+
+function LegalRepositorySection() {
+  const t = useStrings();
+  return (
+    <div className="settings-section settings-section--wide">
+      <Suspense fallback={<div style={{ padding: '32px', textAlign: 'center' }}>{t.appLoading}</div>}>
+        <LegalRepository />
+      </Suspense>
+    </div>
+  );
+}
+
 /* ---------- registry ---------- */
 
 interface SectionDef {
@@ -849,6 +862,14 @@ function buildCategories(t: Record<StringKey, string>): CategoryDef[] {
         { id: 'jobs-data', label: t.secJobsData, icon: History, Component: JobsDataSection },
       ],
     },
+    {
+      id: 'legal-repository',
+      label: t.navRepository,
+      icon: BookOpen,
+      sections: [
+        { id: 'legal-repository-docs', label: t.navRepository, icon: BookOpen, Component: LegalRepositorySection },
+      ],
+    },
   ];
 }
 
@@ -860,8 +881,9 @@ export default function SettingsDialog({
 }: {
   /** 'topbar' = the classic gear icon button; 'sidebar' = a footer row
       inside the sidebar (the 2026-10-11 redesign moved the settings
-      entry point there). */
-  variant?: 'topbar' | 'sidebar';
+      entry point there); 'pengguna' = the glass topbar gear button in
+      PenggunaShell. */
+  variant?: 'topbar' | 'sidebar' | 'pengguna';
   /** Row label for the sidebar variant (falls back to t.settings). */
   triggerLabel?: string;
 } = {}) {
@@ -874,6 +896,16 @@ export default function SettingsDialog({
   const CATEGORIES = buildCategories(t);
 
   useDialogA11y(open, () => setOpen(false), panelRef);
+
+  // Prevent background page scrolling while the floating settings window is open.
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
 
   /* Section switches announce themselves (critique P2·4): the pane is a
      labelled region, and navigating moves focus into it so a screen
@@ -907,6 +939,17 @@ export default function SettingsDialog({
           aria-haspopup="dialog"
         >
           <Settings size={18} />
+        </button>
+      ) : variant === 'pengguna' ? (
+        <button
+          type="button"
+          className="ph-icon-btn"
+          onClick={() => setOpen(true)}
+          aria-label={t.settings}
+          title={t.settings}
+          aria-haspopup="dialog"
+        >
+          <Settings size={17} aria-hidden="true" />
         </button>
       ) : (
         <button

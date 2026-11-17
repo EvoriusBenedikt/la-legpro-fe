@@ -14,9 +14,9 @@ interface InternalRefUploadModalProps {
   onUploaded: () => void;
 }
 
-/* PDF-only, matching the /api/upload-internal backend contract. */
+/* PDF, DOCX, and PPTX, matching the /api/upload-internal backend contract. */
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const ALLOWED_EXT = /\.pdf$/i;
+const ALLOWED_EXT = /\.(pdf|docx|pptx)$/i;
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -139,7 +139,7 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
   const submitLabel = busy
     ? (progressText || t.nbRefUploadBusy)
     : files.length > 1
-      ? `Upload ${files.length} PDF`
+      ? `${t.nbRefUploadCta} (${files.length})`
       : t.nbRefUploadCta;
 
   return (
@@ -167,7 +167,7 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
           type="file"
           ref={fileInputRef}
           onChange={handleFileChange}
-          accept=".pdf"
+          accept=".pdf,.docx,.pptx"
           multiple
           disabled={busy}
           style={{ display: 'none' }}
@@ -184,7 +184,7 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
             disabled={busy}
           >
             <UploadCloud size={40} className="upload-icon-main" />
-            <span className="upload-box-title">{t.cuBoxTitle}</span>
+            <span className="upload-box-title">{t.nbRefUploadBoxTitle}</span>
             <span className="upload-box-hint">{t.nbRefUploadPdfOnly}</span>
           </button>
         ) : (

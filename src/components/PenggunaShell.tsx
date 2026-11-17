@@ -1,7 +1,8 @@
 import { type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, Moon, Search, Settings, Sun, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Moon, Search, Sun, X } from 'lucide-react';
 import NotificationDock from './NotificationDock';
+import SettingsDialog from './SettingsDialog';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { useAuth } from '../hooks/useAuth';
 import { useStrings } from '../i18n';
@@ -138,13 +139,9 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
             {appearance.theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
           </button>
           <div className="ph-dock-slot"><NotificationDock /></div>
-          {/* Pengaturan Akun: gear icon button beside the notification dock
-              (user request 2026-10-24: the workspace path dropdown is gone).
-              `ph-account-gear` = mobile-only drop (the avatar pill links the
-              same /account). */}
-          <Link className="ph-icon-btn ph-account-gear" to="/account" title={t.navAccount} aria-label={t.navAccount}>
-            <Settings size={17} aria-hidden="true" />
-          </Link>
+          {/* Settings: opens the floating SettingsDialog window instead of
+              navigating away to /account (the avatar pill links /account). */}
+          <SettingsDialog variant="pengguna" />
           <Link className="ph-avatar" to="/account" aria-label={t.navAccount}>
             <span className="ph-avatar-initials" aria-hidden="true">{initials}</span>
             <span className="ph-avatar-name" title={user?.username}>{user?.username}</span>

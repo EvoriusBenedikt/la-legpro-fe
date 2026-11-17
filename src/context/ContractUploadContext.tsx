@@ -185,7 +185,17 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? `${summary.pihak_pertama} & ${summary.pihak_kedua}`
             : summary?.pihak_pertama || summary?.pihak_kedua || null,
           expiration_date: summary?.tanggal_berakhir || null,
-          results: { summary, results },
+          results: {
+            summary,
+            results,
+            ...(data.layout_mode ? { layout_mode: data.layout_mode } : {}),
+            ...(data.column_order ? { column_order: data.column_order } : {}),
+            ...(data.governing_language ? { governing_language: data.governing_language } : {}),
+            ...(Array.isArray(data.segments) ? { segments: data.segments } : {}),
+            ...(Array.isArray(data.translation_discrepancies)
+              ? { translation_discrepancies: data.translation_discrepancies }
+              : {}),
+          },
           notebook_id: notebookId ?? null,
         }, { signal: controller.signal }).catch((e) => {
           if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
@@ -249,6 +259,11 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fileRefs.current.set(id, { file, useOCR, notebookId, party });
       newJobs.push({ id, filename, status: 'processing' as const, createdAt: Date.now() });
       addJob(id, 'uploading', filename, 'contract', 10, 'Menunggu antrean...');
+      registerCancelHandler?.(id, () => {
+        queueRef.current = queueRef.current.filter(item => item.id !== id);
+        fileRefs.current.delete(id);
+        setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
+      });
       queueRef.current.push({ id, filename, file, useOCR, notebookId, party });
     });
 
@@ -271,6 +286,11 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Spread preserves createdAt; error: undefined clears the failure message.
     setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'processing' as const, error: undefined } : j)));
     addJob(id, 'uploading', job.filename, 'contract', 10, 'Menunggu antrean...');
+    registerCancelHandler?.(id, () => {
+      queueRef.current = queueRef.current.filter(item => item.id !== id);
+      fileRefs.current.delete(id);
+      setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
+    });
     queueRef.current.push({ id, filename: job.filename, file: ref.file, useOCR: ref.useOCR, notebookId: ref.notebookId, party: ref.party });
     processNextInQueue();
   };

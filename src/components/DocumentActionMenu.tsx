@@ -11,7 +11,10 @@ import {
   FileDown,
   RefreshCw,
   GitCompare,
+  Bell,
+  BellOff,
 } from 'lucide-react';
+import { useStrings } from '../i18n';
 import './DocumentActionMenu.css';
 
 export type ReviewStatus = 'draft' | 'in_progress' | 'needs_revision' | 'done';
@@ -57,6 +60,8 @@ interface DocumentActionMenuProps {
   onExportReport: () => void;
   onReanalyze: () => void;
   onCompare: () => void;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
 }
 
 export default function DocumentActionMenu({
@@ -68,7 +73,10 @@ export default function DocumentActionMenu({
   onExportReport,
   onReanalyze,
   onCompare,
+  isMuted = false,
+  onToggleMute,
 }: DocumentActionMenuProps) {
+  const t = useStrings();
   const [isOpen, setIsOpen] = useState(false);
   const [activeSubmenu, setActiveSubmenu] = useState<'status' | null>(null);
   const [coords, setCoords] = useState<{ top: number; left: number; alignRight: boolean }>({
@@ -279,6 +287,27 @@ export default function DocumentActionMenu({
         </div>
 
         <div className="win11-divider" />
+
+        {onToggleMute && (
+          <button
+            type="button"
+            className="win11-menu-item"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+              onToggleMute();
+            }}
+          >
+            <div className="win11-item-left">
+              {isMuted ? (
+                <Bell size={15} className="win11-item-icon text-sky-400" />
+              ) : (
+                <BellOff size={15} className="win11-item-icon text-slate-400" />
+              )}
+              <span>{isMuted ? t.notifUnmuteDoc : t.notifMuteDoc}</span>
+            </div>
+          </button>
+        )}
 
         {/* Ekspor Laporan Audit */}
         <button

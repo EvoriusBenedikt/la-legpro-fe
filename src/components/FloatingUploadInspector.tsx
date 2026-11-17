@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Loader2, 
   Ban, 
+  ChevronDown,
   ChevronLeft, 
   ChevronRight, 
   GripVertical,
@@ -12,28 +13,59 @@ import {
 } from 'lucide-react';
 import { useJobStatus } from '../context/JobStatusContext';
 import { useDateFormatters } from '../format';
+import { fill, useStrings } from '../i18n';
 import LoadingOrb from './LoadingOrb';
+
+const VISIBLE_QUEUE_COUNT = 2;
 
 export default function FloatingUploadInspector() {
   const { jobs, cancelJob } = useJobStatus();
   const { locale } = useDateFormatters();
+  const t = useStrings();
 
   const activeJobs = jobs.filter(j => j.type === 'contract' && (j.status === 'uploading' || j.status === 'idle'));
   // Priority: the job currently actively running (stage progressed beyond queue wait), or the first in line
   const currentJob = activeJobs.find(j => j.stage && j.stage !== 'Menunggu antrean...') || activeJobs[0] || null;
+  const queuedJobs = activeJobs.filter(j => j.id !== currentJob?.id);
 
   // Track batch total across sequential queue processing
   const totalBatchRef = useRef(activeJobs.length);
+  const [isQueueExpanded, setIsQueueExpanded] = useState(false);
+
   useEffect(() => {
     if (activeJobs.length === 0) {
       totalBatchRef.current = 0;
+      setIsQueueExpanded(false);
     } else {
       totalBatchRef.current = Math.max(totalBatchRef.current, activeJobs.length);
     }
   }, [activeJobs.length]);
 
+  useEffect(() => {
+    if (queuedJobs.length <= VISIBLE_QUEUE_COUNT && isQueueExpanded) {
+      setIsQueueExpanded(false);
+    }
+  }, [queuedJobs.length, isQueueExpanded]);
+
   const totalBatch = Math.max(activeJobs.length, totalBatchRef.current);
   const currentStep = totalBatch > 0 ? Math.min(totalBatch, (totalBatch - activeJobs.length) + 1) : 1;
+
+  const visibleQueue = queuedJobs.slice(0, VISIBLE_QUEUE_COUNT);
+  const overflowQueue = queuedJobs.slice(VISIBLE_QUEUE_COUNT);
+  const hasOverflow = overflowQueue.length > 0;
+
+  const handleCancelQueued = (jobId: string) => {
+    totalBatchRef.current = Math.max(1, totalBatchRef.current - 1);
+    cancelJob(jobId);
+  };
+
+  const handleCancelAllQueued = () => {
+    const count = queuedJobs.length;
+    if (count === 0) return;
+    totalBatchRef.current = Math.max(1, totalBatchRef.current - count);
+    setIsQueueExpanded(false);
+    queuedJobs.forEach(q => cancelJob(q.id));
+  };
 
   // Track position and docking side
   const CARD_WIDTH = 360;
@@ -357,15 +389,88 @@ export default function FloatingUploadInspector() {
               <span className="floating-job-pct">{pct}%</span>
             </div>
 
-            {/* In-batch queue indicator if more documents are waiting */}
-            {activeJobs.length > 1 && (
-              <div className="floating-queue-hint">
-                <span className="floating-queue-dot" />
-                <span>
-                  {locale.startsWith('id')
-                    ? `+${activeJobs.length - 1} dokumen dalam antrean`
-                    : `+${activeJobs.length - 1} more document${activeJobs.length - 1 > 1 ? 's' : ''} in queue`}
-                </span>
+            {/* Up-next queue preview & cancellation */}
+            {queuedJobs.length > 0 && (
+              <div className="fui-queue-section">
+                <div className="fui-queue-header">
+                  <span className="fui-queue-label">
+                    {t.fuiUpNext} ({queuedJobs.length})
+                  </span>
+                  {queuedJobs.length > 1 && (
+                    <button
+                      type="button"
+                      className="fui-cancel-all-btn"
+                      onClick={handleCancelAllQueued}
+                    >
+                      {t.fuiCancelQueued}
+                    </button>
+                  )}
+                </div>
+
+                <ul className="fui-queue-list">
+                  {visibleQueue.map((item) => (
+                    <li key={item.id} className="fui-queue-item">
+                      <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
+                      <span className="fui-queue-filename" title={item.label}>
+                        {item.label}
+                      </span>
+                      <button
+                        type="button"
+                        className="fui-queue-remove-btn"
+                        onClick={() => handleCancelQueued(item.id)}
+                        aria-label={`${t.fuiCancelItem} ${item.label}`}
+                        title={t.fuiCancelItem}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                {hasOverflow && (
+                  <>
+                    {isQueueExpanded && (
+                      <ul className="fui-queue-list fui-queue-overflow">
+                        {overflowQueue.map((item) => (
+                          <li key={item.id} className="fui-queue-item">
+                            <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
+                            <span className="fui-queue-filename" title={item.label}>
+                              {item.label}
+                            </span>
+                            <button
+                              type="button"
+                              className="fui-queue-remove-btn"
+                              onClick={() => handleCancelQueued(item.id)}
+                              aria-label={`${t.fuiCancelItem} ${item.label}`}
+                              title={t.fuiCancelItem}
+                            >
+                              <X size={13} aria-hidden="true" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <button
+                      type="button"
+                      className="fui-queue-toggle"
+                      onClick={() => setIsQueueExpanded((prev) => !prev)}
+                      aria-expanded={isQueueExpanded}
+                    >
+                      <span className="fui-queue-dot" aria-hidden="true" />
+                      <span>
+                        {isQueueExpanded
+                          ? t.fuiHideQueue
+                          : fill(t.fuiMoreInQueue, { n: overflowQueue.length })}
+                      </span>
+                      <ChevronDown
+                        size={14}
+                        className={`fui-chevron${isQueueExpanded ? ' is-open' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>

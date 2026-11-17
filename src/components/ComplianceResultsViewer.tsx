@@ -25,6 +25,32 @@ import { getExpiryInfo } from '../expiry';
 import { useStrings, fill, statusLabel } from '../i18n';
 import VerbatimLawDrawer from './VerbatimLawDrawer';
 
+function formatClauseDisplay(raw?: string): string {
+  if (!raw) return '';
+  return raw.replace(/\[seg_\d+\]\s*/gi, '').trim();
+}
+
+function formatStatutoryText(raw?: string): string {
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/^\[[^\]]+\]\s*/g, '')
+    .replace(/\[seg_\d+\]\s*/gi, '')
+    .trim();
+
+  // Join soft mid-sentence line wraps while preserving real paragraph & list-item breaks.
+  return cleaned
+    .split(/\n{2,}/)
+    .map((para) =>
+      para
+        .replace(/\n(?!(?:\s*(?:\(\d+\)|\([a-z]\)|\d+(?:\.\d+)*\.?|[a-z]\.|•|-\s|(?:Pasal|Article|Ayat|Bab)\b)))/gi, ' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim()
+    )
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 // Shared interfaces
 export interface SupportingRegulation {
   jenis: string;
@@ -606,7 +632,7 @@ export default function ComplianceResultsViewer({
                             </span>
                           </div>
                           <div className="clause-comparison-body">
-                            {item.isi_pasal || (
+                            {formatClauseDisplay(item.isi_pasal) || (
                               <em className="text-slate-400">
                                 {isIndo ? 'Teks klausul tidak terekstraksi spesifik.' : 'No clause text extracted.'}
                               </em>
@@ -631,7 +657,7 @@ export default function ComplianceResultsViewer({
                           </div>
                           <div className="clause-comparison-body">
                             {primaryReg?.teks ? (
-                              primaryReg.teks
+                              formatStatutoryText(primaryReg.teks)
                             ) : (
                               <p style={{ margin: 0, fontStyle: 'italic', color: 'var(--text-secondary)' }}>
                                 {isIndo
@@ -807,7 +833,7 @@ export function SupportingRegulationAccordion({ reg }: { reg: SupportingRegulati
         <ChevronDown size={16} className="source-icon" />
       </button>
       <div className="source-content whitespace-pre-line">
-        {reg.teks}
+        {formatStatutoryText(reg.teks)}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useId } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, ChevronDown, ChevronLeft, ChevronRight, User, Search, Plus, Trash2, MoreHorizontal, Pencil, FileText, Link2, MessagesSquare, Copy, Check, RotateCw, Square, AlertCircle, ListChecks, CheckSquare, ArrowUpDown, Pin, Eraser, Paperclip } from 'lucide-react';
+import { Send, ChevronDown, ChevronLeft, ChevronRight, User, Search, Plus, Trash2, MoreHorizontal, Pencil, FileText, Link2, MessagesSquare, Copy, Check, RotateCw, Square, AlertCircle, ListChecks, CheckSquare, ArrowUpDown, Pin, Eraser, Paperclip, ShieldAlert, BarChart3, Languages, Sparkles } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import api, { isAbortError, isTimeoutError, isNetworkError, uploadAttachment, listAttachments, deleteAttachment, deleteConversationAttachments } from '../services/api';
@@ -16,6 +16,7 @@ import DocumentDrawer from './DocumentDrawer';
 import LoadingOrb from './LoadingOrb';
 import BotIdentity from './BotIdentity';
 import WorkBeam from './WorkBeam';
+import AgentPatchCard, { type AgentActionProposal, type AgentToolStep } from './AgentPatchCard';
 
 interface Source {
   id: string;
@@ -36,6 +37,8 @@ interface Message {
   role: 'user' | 'ai';
   content: string;
   sources?: Source[];
+  action_proposal?: AgentActionProposal | null;
+  tool_steps?: AgentToolStep[];
   /** 'greeting': set on the seeded first message of a fresh conversation;
       renders the bot mascot above the bubble copy. Absent on older stored
       history — cosmetic only, fully backwards-compatible.
@@ -325,15 +328,26 @@ function createConversation(autoTitleN?: number): Conversation {
   };
 }
 
+export interface DocumentBriefing {
+  score?: number;
+  flaggedCount: number;
+  isBilingual?: boolean;
+  topCitation?: string;
+  topExplanation?: string;
+}
+
 export interface LegalOpinionProps {
   scope?: string;
   reportId?: string;
   documentTitle?: string;
+  briefing?: DocumentBriefing;
+  onOpenEditor?: () => void;
 }
 
-export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOpinionProps) {
+export default function LegalOpinion({ scope, reportId, documentTitle, briefing, onOpenEditor }: LegalOpinionProps) {
   const t = useStrings();
   const locale = useLocale();
+  const [ragScope, setRagScope] = useState<'all' | 'document_only'>('all');
   const { user } = useAuth();
   const { notify } = useContractUpload();
   const docReportId = reportId || (scope?.startsWith('doc:') ? scope.slice(4) : undefined);
@@ -925,6 +939,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
       };
       if (docReportId) {
         payload.report_id = docReportId;
+        payload.rag_scope = ragScope;
         if (editorContext) {
           payload.editor_context = editorContext;
         }
@@ -960,7 +975,9 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
               id: Date.now() + 1,
               role: 'ai',
               content: data.answer,
-              sources: data.sources
+              sources: data.sources,
+              ...(data.action_proposal ? { action_proposal: data.action_proposal } : {}),
+              ...(Array.isArray(data.tool_steps) && data.tool_steps.length > 0 ? { tool_steps: data.tool_steps } : {}),
             }
           ]
         };
@@ -1017,6 +1034,14 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
      request; the catch above records the abort as an honest error row.
      The composer stays usable while waiting — the user can draft the next
      question or copy text out of the conversation. */
+  const handleQuickPrompt = (promptText: string) => {
+    if (isLoading || !promptText.trim()) return;
+    const userMsg: Message = { id: Date.now(), role: 'user', content: promptText.trim() };
+    const nextPrefix = [...messages, userMsg];
+    persistConversationUpdate((c) => ({ ...c, messages: nextPrefix }));
+    void runGeneration(activeConversationId, nextPrefix);
+  };
+
   const handleStop = () => {
     abortRef.current?.abort();
   };
@@ -1569,6 +1594,34 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                       <span>{documentTitle}</span>
                     </div>
                   )}
+                  {documentTitle && briefing && (
+                    <div className="doc-briefing-strip">
+                      {typeof briefing.score === 'number' && (
+                        <span
+                          className={`doc-briefing-pill ${
+                            briefing.score >= 80
+                              ? 'is-good'
+                              : briefing.score >= 60
+                              ? 'is-warn'
+                              : 'is-danger'
+                          }`}
+                        >
+                          <BarChart3 size={12} aria-hidden="true" />
+                          {fill(t.opBriefingScore, { score: briefing.score })}
+                        </span>
+                      )}
+                      <span className={`doc-briefing-pill ${briefing.flaggedCount > 0 ? 'is-warn' : 'is-good'}`}>
+                        <ShieldAlert size={12} aria-hidden="true" />
+                        {fill(t.opBriefingFlagged, { n: briefing.flaggedCount })}
+                      </span>
+                      {briefing.isBilingual && (
+                        <span className="doc-briefing-pill">
+                          <Languages size={12} aria-hidden="true" />
+                          {t.opBriefingBilingual}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {normalizeMarkdown(
                       messages.length === 0
@@ -1590,7 +1643,11 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                           textareaRef.current?.focus();
                         }}
                       >
-                        {locale === 'en' ? '📊 Compliance Score & Breakdown' : '📊 Skor Kepatuhan & Risiko'}
+                        <BarChart3 size={15} className="doc-chip-icon" aria-hidden="true" />
+                        <span className="doc-chip-body">
+                          <strong>{locale === 'en' ? 'Compliance Score & Breakdown' : 'Skor Kepatuhan & Risiko'}</strong>
+                          <span>{locale === 'en' ? 'Review overall score and risk posture' : 'Tinjau skor dan ringkasan risiko'}</span>
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -1600,7 +1657,17 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                           textareaRef.current?.focus();
                         }}
                       >
-                        {locale === 'en' ? '⚠️ Problematic Clauses & Fixes' : '⚠️ Klausul Beresiko & Rekomendasi'}
+                        <ShieldAlert size={15} className="doc-chip-icon" aria-hidden="true" />
+                        <span className="doc-chip-body">
+                          <strong>{locale === 'en' ? 'Problematic Clauses & Fixes' : 'Klausul Berisiko & Rekomendasi'}</strong>
+                          <span>
+                            {briefing
+                              ? (locale === 'en'
+                                  ? `Inspect ${briefing.flaggedCount} flagged clauses`
+                                  : `Periksa ${briefing.flaggedCount} klausul berisiko`)
+                              : (locale === 'en' ? 'List flagged clauses & advice' : 'Daftar klausul berisiko & saran')}
+                          </span>
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -1610,7 +1677,52 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                           textareaRef.current?.focus();
                         }}
                       >
-                        {locale === 'en' ? '✏️ Current Editor Situation' : '✏️ Situasi & Revisi di Editor'}
+                        <Pencil size={15} className="doc-chip-icon" aria-hidden="true" />
+                        <span className="doc-chip-body">
+                          <strong>{locale === 'en' ? 'Current Editor Situation' : 'Situasi & Revisi di Editor'}</strong>
+                          <span>{locale === 'en' ? 'Check unsaved drafts & open comments' : 'Cek draf aktif & komentar terbuka'}</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="doc-suggestion-chip"
+                        onClick={() => {
+                          const prompt = briefing?.isBilingual
+                            ? (locale === 'en'
+                                ? 'Compare the Indonesian and English columns for any translation mismatches or obligation shifts.'
+                                : 'Bandingkan kolom Bahasa Indonesia dan Inggris untuk ketidaksesuaian terjemahan atau perbedaan kewajiban.')
+                            : briefing?.topCitation
+                            ? (locale === 'en'
+                                ? `Explain the finding on ${briefing.topCitation} and how to remediate it.`
+                                : `Jelaskan temuan pada ${briefing.topCitation} dan cara memperbaikinya.`)
+                            : (locale === 'en'
+                                ? 'Provide an executive legal summary of key obligations, term, and termination rights.'
+                                : 'Buat ringkasan eksekutif mengenai kewajiban utama, jangka waktu, dan hak pengakhiran.');
+                          setInput(prompt);
+                          textareaRef.current?.focus();
+                        }}
+                      >
+                        {briefing?.isBilingual ? (
+                          <Languages size={15} className="doc-chip-icon" aria-hidden="true" />
+                        ) : (
+                          <Sparkles size={15} className="doc-chip-icon" aria-hidden="true" />
+                        )}
+                        <span className="doc-chip-body">
+                          <strong>
+                            {briefing?.isBilingual
+                              ? (locale === 'en' ? 'ID ↔ EN Translation Check' : 'Cek Terjemahan ID ↔ EN')
+                              : briefing?.topCitation
+                              ? (locale === 'en' ? `Inspect ${briefing.topCitation}` : `Periksa ${briefing.topCitation}`)
+                              : (locale === 'en' ? 'Executive Legal Summary' : 'Ringkasan Hukum Eksekutif')}
+                          </strong>
+                          <span>
+                            {briefing?.isBilingual
+                              ? (locale === 'en' ? 'Spot obligation & numeric mismatches' : 'Deteksi perbedaan kewajiban & angka')
+                              : briefing?.topExplanation
+                              ? briefing.topExplanation
+                              : (locale === 'en' ? 'Key obligations & termination rights' : 'Kewajiban utama & pengakhiran')}
+                          </span>
+                        </span>
                       </button>
                     </div>
                   )}
@@ -1670,6 +1782,21 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                     </>
                   ) : (
                     <div className="markdown-body">
+                      {(msg.tool_steps?.length || msg.action_proposal) && (
+                        <AgentPatchCard
+                          toolSteps={msg.tool_steps}
+                          proposal={msg.action_proposal}
+                          onProposalUpdated={(nextProposal) => {
+                            persistConversationUpdate((c) => ({
+                              ...c,
+                              messages: c.messages.map((m) =>
+                                m.id === msg.id ? { ...m, action_proposal: nextProposal } : m
+                              ),
+                            }));
+                          }}
+                          onOpenEditor={onOpenEditor}
+                        />
+                      )}
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
@@ -1744,6 +1871,45 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
                       </button>
                     </div>
                   )}
+                  {msg.role === 'ai' &&
+                    msg.kind !== 'error' &&
+                    msg.kind !== 'greeting' &&
+                    !isLoading &&
+                    msg.id === messages[messages.length - 1]?.id && (
+                      <div className="chat-followup-row">
+                        {(docReportId
+                          ? (locale === 'en'
+                              ? [
+                                  'Draft a safer revision for this clause',
+                                  'What are the business risks if unchanged?',
+                                  'Summarize key obligations in this contract',
+                                ]
+                              : [
+                                  'Buatkan draf revisi yang lebih aman',
+                                  'Apa risiko bisnis jika tidak diubah?',
+                                  'Ringkas kewajiban utama dalam kontrak ini',
+                                ])
+                          : (locale === 'en'
+                              ? [
+                                  'Cite the relevant Indonesian regulation',
+                                  'Give a practical compliance checklist',
+                                ]
+                              : [
+                                  'Sebutkan dasar regulasi Indonesia terkait',
+                                  'Berikan checklist kepatuhan praktis',
+                                ])
+                        ).map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            className="chat-followup-chip"
+                            onClick={() => handleQuickPrompt(q)}
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                 </div>
               </div>
               )
@@ -1775,6 +1941,24 @@ export default function LegalOpinion({ scope, reportId, documentTitle }: LegalOp
             {/* Pending-attachment chips (2026-10-12): above the card so the
                 WorkBeam border animation keeps tracking only the composer's
                 rounded rect. */}
+            {docReportId && (
+              <div className="chat-scope-bar">
+                <button
+                  type="button"
+                  className={`chat-scope-pill${ragScope === 'all' ? ' is-active' : ''}`}
+                  onClick={() => setRagScope('all')}
+                >
+                  {t.opScopeAll}
+                </button>
+                <button
+                  type="button"
+                  className={`chat-scope-pill${ragScope === 'document_only' ? ' is-active' : ''}`}
+                  onClick={() => setRagScope('document_only')}
+                >
+                  {t.opScopeDocOnly}
+                </button>
+              </div>
+            )}
             <PendingChipRow chips={visiblePending} onRemove={handleRemovePending} />
             <WorkBeam active={isLoading}>
               <div className="input-container">

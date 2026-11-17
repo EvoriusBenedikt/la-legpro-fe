@@ -1,3 +1,5 @@
+import type { SupportingRegulation } from '../ComplianceResultsViewer';
+
 export interface EditorRecommendation {
   id: string;
   clauseIndex: number;
@@ -6,7 +8,10 @@ export interface EditorRecommendation {
   originalText: string;
   explanation: string;
   regulation: string;
+  advisoryNote: string;
+  supportingRegulations?: SupportingRegulation[];
   suggestedRevision: string;
+  aiDrafted?: boolean;
   state: 'pending' | 'applied' | 'dismissed';
 }
 
@@ -16,6 +21,7 @@ export interface EditorRecommendation {
  */
 export function normalizeForMatch(text: string): string {
   return (text || '')
+    .replace(/\[seg_\d+\]\s*/gi, ' ')
     .toLowerCase()
     .replace(/[\u2018\u2019\u201A\u201B']/g, "'")
     .replace(/[\u201C\u201D\u201E\u201F"]/g, '"')
@@ -134,23 +140,10 @@ interface TextMapEntry {
  * Safely handles ranges that span multiple text nodes or block elements by
  * wrapping text-node slices in individual <mark class="ed-rec-highlight"> tags.
  */
-export function highlightClauseInDom(
+function collectTextStream(
   root: HTMLElement,
-  recId: string,
-  targetText: string,
-  severity: 'FATAL' | 'BERESIKO'
-): boolean {
-  if (!root || !targetText) return false;
-
-  // Avoid duplicate highlights for the same recId
-  if (root.querySelector(`[data-rec-id="${recId}"]`)) {
-    return true;
-  }
-
-  const normTarget = normalizeForMatch(targetText);
-  if (!normTarget || normTarget.length < 5) return false;
-
-  // Build cumulative text map
+  columnFilter?: 'col-id' | 'col-en'
+): { entries: TextMapEntry[]; fullText: string } {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       const parent = node.parentElement;
@@ -159,16 +152,35 @@ export function highlightClauseInDom(
       if (['script', 'style', 'button'].includes(tag) || parent.closest('.ed-page-break')) {
         return NodeFilter.FILTER_REJECT;
       }
+      if (columnFilter) {
+        const cell = parent.closest('td.col-id, td.col-en');
+        if (cell && !cell.classList.contains(columnFilter)) {
+          return NodeFilter.FILTER_REJECT;
+        }
+      }
       return NodeFilter.FILTER_ACCEPT;
     },
   });
 
   const entries: TextMapEntry[] = [];
   let fullText = '';
+  let lastBlock: Element | null = null;
 
   let currNode = walker.nextNode();
   while (currNode) {
     const textNode = currNode as Text;
+    const block = textNode.parentElement?.closest('p, div, td, th, li, h1, h2, h3, h4, h5, h6, blockquote') ?? null;
+    if (
+      lastBlock &&
+      block &&
+      block !== lastBlock &&
+      fullText.length > 0 &&
+      !/\s$/.test(fullText) &&
+      !/^\s/.test(textNode.data)
+    ) {
+      fullText += ' ';
+    }
+    lastBlock = block;
     const len = textNode.data.length;
     entries.push({
       node: textNode,
@@ -179,20 +191,62 @@ export function highlightClauseInDom(
     currNode = walker.nextNode();
   }
 
+  return { entries, fullText };
+}
+
+function tryHighlightInStream(
+  entries: TextMapEntry[],
+  fullText: string,
+  recId: string,
+  normTarget: string,
+  severity: 'FATAL' | 'BERESIKO'
+): boolean {
+  if (!fullText || entries.length === 0) return false;
   const { normalized: normFull, rawIndex } = normalizeWithIndexMap(fullText);
 
   // 1. Direct normalized substring match
   let matchIdx = normFull.indexOf(normTarget);
   let matchLen = normTarget.length;
 
-  // 2. Fallback: match first 70 characters if full text differs by trailing whitespace/punctuation
-  if (matchIdx === -1 && normTarget.length > 70) {
-    const headSample = normTarget.slice(0, 70);
+  // 2. Fallback: match first 60 characters if full text differs by trailing whitespace/punctuation
+  if (matchIdx === -1 && normTarget.length > 60) {
+    const headSample = normTarget.slice(0, 60);
     matchIdx = normFull.indexOf(headSample);
     if (matchIdx !== -1) {
-      // The head matched but the tail differs; still cover the clause's expected
-      // length instead of stopping after the 70-character sample.
       matchLen = Math.min(normTarget.length, normFull.length - matchIdx);
+    }
+  }
+
+  // 3. Fallback: match longest sentence/segment (>= 25 chars) when LLM prefixes a heading or paraphrases start
+  if (matchIdx === -1) {
+    const candidates = normTarget
+      .split(/[.;:]\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 25)
+      .sort((a, b) => b.length - a.length);
+    for (const seg of candidates) {
+      const idx = normFull.indexOf(seg);
+      if (idx !== -1) {
+        matchIdx = idx;
+        matchLen = seg.length;
+        break;
+      }
+    }
+  }
+
+  // 4. Fallback: sliding 40-char anchor windows from the middle of the clause
+  if (matchIdx === -1 && normTarget.length >= 45) {
+    for (const ratio of [0.2, 0.45, 0.7]) {
+      const pos = Math.floor(normTarget.length * ratio);
+      const anchor = normTarget.slice(pos, pos + 40).trim();
+      if (anchor.length >= 25) {
+        const idx = normFull.indexOf(anchor);
+        if (idx !== -1) {
+          matchIdx = idx;
+          matchLen = anchor.length;
+          break;
+        }
+      }
     }
   }
 
@@ -200,9 +254,6 @@ export function highlightClauseInDom(
     return false;
   }
 
-  // Map the normalized match back to raw offsets through rawIndex. Deriving the
-  // range from first/last word occurrences would snap the start to the first
-  // "PASAL" in the document and swallow every clause up to the last word.
   const rawStart = rawIndex[matchIdx];
   const lastRawIdx = rawIndex[matchIdx + matchLen - 1];
   if (rawStart === undefined || lastRawIdx === undefined) {
@@ -211,7 +262,6 @@ export function highlightClauseInDom(
   let rawEnd = Math.min(lastRawIdx + 1, fullText.length);
   rawEnd = Math.min(Math.max(rawEnd, rawStart + 1), fullText.length);
 
-  // Find all text node entries overlapping [rawStart, rawEnd)
   const overlapping = entries.filter(
     (e) => e.charIndex + e.length > rawStart && e.charIndex < rawEnd
   );
@@ -220,7 +270,6 @@ export function highlightClauseInDom(
 
   const severityClass = severity === 'FATAL' ? 'ed-rec-highlight--fatal' : 'ed-rec-highlight--beresiko';
 
-  // Wrap overlapping slices
   overlapping.forEach((entry) => {
     const textNode = entry.node;
     const nodeStart = entry.charIndex;
@@ -251,6 +300,42 @@ export function highlightClauseInDom(
   });
 
   return true;
+}
+
+export function highlightClauseInDom(
+  root: HTMLElement,
+  recId: string,
+  targetText: string,
+  severity: 'FATAL' | 'BERESIKO'
+): boolean {
+  if (!root || !targetText) return false;
+
+  // Avoid duplicate highlights for the same recId
+  if (root.querySelector(`[data-rec-id="${recId}"]`)) {
+    return true;
+  }
+
+  const normTarget = normalizeForMatch(targetText);
+  if (!normTarget || normTarget.length < 5) return false;
+
+  const allStream = collectTextStream(root);
+  if (tryHighlightInStream(allStream.entries, allStream.fullText, recId, normTarget, severity)) {
+    return true;
+  }
+
+  // Bilingual fallback: scan same-language columns independently so multi-row clauses aren't split by the opposite column
+  if (root.querySelector('td.col-id, td.col-en')) {
+    const idStream = collectTextStream(root, 'col-id');
+    if (tryHighlightInStream(idStream.entries, idStream.fullText, recId, normTarget, severity)) {
+      return true;
+    }
+    const enStream = collectTextStream(root, 'col-en');
+    if (tryHighlightInStream(enStream.entries, enStream.fullText, recId, normTarget, severity)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**

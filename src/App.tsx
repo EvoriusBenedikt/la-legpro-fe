@@ -97,7 +97,7 @@ function App() {
      defaults, including the classic /contracts and /opinion routes below. */
   const isPengguna = role === 'pengguna';
 
-  if (isAuthenticated && isPengguna && (location.pathname === '/home' || location.pathname === '/contracts' || location.pathname === '/opinion' || location.pathname.startsWith('/contracts/'))) {
+  if (isAuthenticated && isPengguna && (location.pathname === '/home' || location.pathname === '/contracts' || location.pathname === '/opinion' || location.pathname === '/account' || location.pathname.startsWith('/contracts/'))) {
     return (
       <JobStatusProvider userId={user!.id}>
         <UploadProvider>
@@ -105,6 +105,7 @@ function App() {
             {location.pathname === '/home' && <PenggunaHome />}
             {location.pathname === '/contracts' && <PenggunaContracts />}
             {location.pathname === '/opinion' && <PenggunaOpinion />}
+            {location.pathname === '/account' && <Account />}
             {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
           </Suspense>
         </UploadProvider>

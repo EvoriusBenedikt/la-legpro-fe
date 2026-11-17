@@ -1089,32 +1089,142 @@ h6 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.doc-suggestion-chips {
+.doc-briefing-strip {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
-.doc-suggestion-chip {
+.doc-briefing-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 8px;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--bg-element);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+.doc-briefing-pill.is-good {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: #059669;
+}
+.doc-briefing-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #b45309;
+}
+.doc-briefing-pill.is-danger {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.28);
+  color: #dc2626;
+}
+.doc-suggestion-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 620px;
+  margin: 12px auto 0;
+  text-align: left;
+}
+@media (max-width: 640px) {
+  .doc-suggestion-chips {
+    grid-template-columns: 1fr;
+  }
+}
+.doc-suggestion-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
   border: 1px solid var(--border-color);
   background: var(--bg-card);
   color: var(--text-primary);
-  font-size: 0.78rem;
-  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
 .doc-suggestion-chip:hover {
   border-color: var(--accent-color);
-  background: color-mix(in srgb, var(--accent-color) 8%, var(--bg-card));
-  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 6%, var(--bg-card));
   transform: translateY(-1px);
+}
+.doc-chip-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-color);
+}
+.doc-chip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.doc-chip-body strong {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-chip-body span {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.chat-scope-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.chat-scope-pill.is-active {
+  background: var(--accent-glow);
+  border-color: var(--border-highlight);
+  color: var(--accent-color);
+}
+.chat-followup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.chat-followup-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-element);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.chat-followup-chip:hover {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+  background: var(--bg-card);
 }
 
 /* Floating composer (2026-10-12): the --bg-element strip and its
@@ -1157,6 +1267,23 @@ h6 {
      the user's marked middle. */
   top: max(50%, 300px);
   transform: translateY(-50%);
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+/* Document Assistant fresh state carries briefing pills + a 2x2 starter grid,
+   so keep the composer in normal flex flow below the hero to prevent overlap. */
+.chat-main--fresh:has(.doc-suggestion-chips) .chat-box {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.chat-main--fresh:has(.doc-suggestion-chips) .input-area {
+  position: static;
+  transform: none;
+  width: 100%;
   max-width: 880px;
   margin-inline: auto;
 }
@@ -4445,6 +4572,7 @@ textarea.confirm-modal-input {
   align-items: center;
   justify-content: center;
   background: var(--overlay-veil);
+  overscroll-behavior: contain;
 }
 
 /* Glass Card shell like the drawer/modals, one radius step up for the
@@ -4486,6 +4614,7 @@ textarea.confirm-modal-input {
   border-right: 1px solid var(--border-color);
   padding: 20px 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4551,6 +4680,7 @@ textarea.confirm-modal-input {
 
 .settings-content {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 28px 40px 48px;
 }
 
@@ -4573,6 +4703,10 @@ textarea.confirm-modal-input {
   flex-direction: column;
   gap: 8px;
   max-width: 860px;
+}
+
+.settings-section--wide {
+  max-width: none;
 }
 
 .settings-row {
@@ -9361,4 +9495,129 @@ button.status-chip.tax-chip:focus-visible {
   font-size: 0.8rem;
   font-weight: 500;
   color: var(--text-primary);
+}
+
+/* ── FloatingUploadInspector: Up-next queue preview & cancellation ── */
+.fui-queue-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+
+.fui-queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+}
+
+.fui-cancel-all-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-red, #dc2626);
+  cursor: pointer;
+}
+
+.fui-cancel-all-btn:hover {
+  text-decoration: underline;
+}
+
+.fui-queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fui-queue-overflow {
+  margin-top: 4px;
+  max-height: 148px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.fui-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-element, #f9fafb);
+  font-size: 12px;
+  color: var(--text-secondary, #374151);
+}
+
+.fui-queue-icon {
+  flex-shrink: 0;
+  color: var(--text-muted, #9ca3af);
+}
+
+.fui-queue-filename {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fui-queue-remove-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted, #6b7280);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.fui-queue-remove-btn:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--accent-red, #dc2626);
+}
+
+.fui-queue-toggle {
+  margin-top: 6px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text-muted, #6b7280);
+  cursor: pointer;
+}
+
+.fui-queue-toggle:hover {
+  color: var(--text-primary, #111827);
+}
+
+.fui-queue-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent-primary, #2563eb);
+  flex-shrink: 0;
+}
+
+.fui-chevron {
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+
+.fui-chevron.is-open {
+  transform: rotate(180deg);
 }

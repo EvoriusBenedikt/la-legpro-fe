@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, FileEdit, FileText,
@@ -58,7 +58,12 @@ interface NotebookDetail {
       document's company, falling back to its file name. */
   notebook_name?: string | null;
   created_at: string;
-  results: { summary?: ComplianceSummary | null; results?: ComplianceResult[] | null } | null;
+  results: {
+    summary?: ComplianceSummary | null;
+    results?: ComplianceResult[] | null;
+    is_bilingual?: boolean;
+    layout_mode?: string;
+  } | null;
 }
 
 function extOf(filename: string) {
@@ -244,6 +249,20 @@ export default function PenggunaWorkspace() {
 
   const summary = detail?.results?.summary ?? null;
   const pasalResults = detail?.results?.results ?? null;
+  const chatBriefing = useMemo(() => {
+    if (!detail) return undefined;
+    const flagged = (pasalResults ?? []).filter((r) => r.status === 'FATAL' || r.status === 'BERESIKO');
+    const topFinding = flagged.find((r) => r.status === 'FATAL') ?? flagged[0];
+    return {
+      score: typeof summary?.skor_kepatuhan === 'number' ? summary.skor_kepatuhan : undefined,
+      flaggedCount: flagged.length,
+      isBilingual: Boolean(
+        detail.results?.is_bilingual || detail.results?.layout_mode === 'bilingual_parallel'
+      ),
+      topCitation: topFinding?.pasal_regulasi_terkait || topFinding?.pasal,
+      topExplanation: topFinding?.penjelasan,
+    };
+  }, [detail, summary, pasalResults]);
   const fromExt = detail ? extOf(detail.filename) : '';
   const isToolFullView = activeTool === 'chat' || activeTool === 'editor';
 
@@ -353,9 +372,12 @@ export default function PenggunaWorkspace() {
                         workspace owns an isolated conversation list — the
                         shared /opinion history never leaks in here. */}
                     <LegalOpinion
+                      key={reportId}
                       scope={`doc:${reportId}`}
                       reportId={reportId}
                       documentTitle={detail.filename}
+                      briefing={chatBriefing}
+                      onOpenEditor={() => setActiveTool('editor')}
                     />
                   </Suspense>
                 </div>

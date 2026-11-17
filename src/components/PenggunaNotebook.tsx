@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, BookOpen, Check, CheckCircle2, Eye, FileText, GitCompare, Inbox,
+  AlertTriangle, Bell, BellOff, BookOpen, Check, CheckCircle2, Eye, FileText, GitCompare, Inbox,
   Pencil, Plus, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, Upload, X,
 } from 'lucide-react';
 import DocumentActionMenu, { type ReviewStatus, STATUS_CONFIG } from './DocumentActionMenu';
@@ -14,7 +14,8 @@ import ContractUploadModal from './ContractUploadModal';
 import InternalRefUploadModal from './InternalRefUploadModal';
 import { type ComplianceSummary, type ComplianceResult } from './ComplianceResultsViewer';
 import { useContractUpload } from '../hooks/useContractUpload';
-import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
+import { useDocumentNotifications, type DocNotificationState } from '../hooks/useDocumentNotifications';
+import { useStrings, fill, formatAgo, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { recordWorkspaceAccess } from '../services/recentWorkspaces';
@@ -59,6 +60,8 @@ interface NotebookDocItem {
   company_name: string | null;
   created_at: string;
   review_status?: ReviewStatus;
+  notification_state?: DocNotificationState | null;
+  is_muted?: boolean;
 }
 
 interface RepoRow {
@@ -344,6 +347,8 @@ export default function PenggunaNotebook() {
   const [nbName, setNbName] = useState<string | null>(null);
   const [nbDesc, setNbDesc] = useState<string | null>(null);
   const [notebookIcon, setNotebookIcon] = useState<string>('folder');
+  const { unreadByDoc, mutedNotebooks, mutedDocuments, toggleMute } = useDocumentNotifications();
+  const isWorkspaceMuted = reportId ? mutedNotebooks.has(reportId) : false;
   const [renameWsOpen, setRenameWsOpen] = useState(false);
   const [deleteWsOpen, setDeleteWsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -690,6 +695,15 @@ export default function PenggunaNotebook() {
                     <button
                       type="button"
                       className="ph-crumb-btn"
+                      onClick={() => reportId && void toggleMute('notebook', reportId, !isWorkspaceMuted)}
+                      title={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
+                      aria-label={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
+                    >
+                      {isWorkspaceMuted ? <BellOff size={12} aria-hidden="true" /> : <Bell size={12} aria-hidden="true" />}
+                    </button>
+                    <button
+                      type="button"
+                      className="ph-crumb-btn"
                       onClick={() => setRenameWsOpen(true)}
                       title={t.nbRenameWs}
                       aria-label={t.nbRenameWs}
@@ -889,6 +903,25 @@ export default function PenggunaNotebook() {
                   {visibleDocs.map((doc) => {
                     const ext = extOf(doc.filename);
                     const selected = doc.id === selectedId;
+                    const notif = unreadByDoc[doc.id] ?? doc.notification_state ?? null;
+                    const docMuted = isWorkspaceMuted || mutedDocuments.has(doc.id) || !!doc.is_muted;
+                    const editorName = notif?.latest_editor_name || notif?.latest_editor?.name || '';
+                    const otherCount = notif?.other_editors_count ?? Math.max(0, (notif?.unread_editor_count ?? 1) - 1);
+                    const agoSec = notif?.last_edited_at ? (Date.now() - Date.parse(notif.last_edited_at)) / 1000 : 0;
+                    let notifLabel = '';
+                    if (notif?.has_unread_edits && !docMuted) {
+                      if (notif.event_type === 'comment_reply') {
+                        notifLabel = fill(t.notifCommentReply, { name: editorName });
+                      } else if (notif.event_type === 'comment_resolved') {
+                        notifLabel = fill(t.notifCommentResolved, { name: editorName });
+                      } else if (notif.event_type === 'comment_added') {
+                        notifLabel = fill(t.notifCommentAdded, { name: editorName });
+                      } else if (otherCount > 0) {
+                        notifLabel = fill(t.notifDocEditedOthers, { name: editorName, n: otherCount });
+                      } else {
+                        notifLabel = fill(t.notifDocEdited, { name: editorName });
+                      }
+                    }
                     return (
                       <div
                         key={doc.id}
@@ -926,6 +959,16 @@ export default function PenggunaNotebook() {
                           <span className="nb-row-title">
                             <strong title={doc.filename}>{doc.filename}</strong>
                             <small>{doc.company_name || titleOf(doc.filename)}</small>
+                            {docMuted ? (
+                              <span className="nb-notif-pill nb-notif-pill--muted">
+                                <BellOff size={10} aria-hidden="true" /> {t.notifMutedBadge}
+                              </span>
+                            ) : notifLabel ? (
+                              <span className={`nb-notif-pill${notif?.event_type === 'comment_reply' ? ' nb-notif-pill--reply' : ''}`}>
+                                <span className="nb-notif-dot" aria-hidden="true" />
+                                {notifLabel} · {formatAgo(t, agoSec)}
+                              </span>
+                            ) : null}
                           </span>
                         </span>
                         <span className="nb-row-chip" role="cell">
@@ -960,6 +1003,8 @@ export default function PenggunaNotebook() {
                             onExportReport={() => void handleExportReport(doc)}
                             onReanalyze={() => handleReanalyze(doc)}
                             onCompare={() => handleOpenCompare(doc)}
+                            isMuted={mutedDocuments.has(doc.id) || !!doc.is_muted}
+                            onToggleMute={() => void toggleMute('document', doc.id, !(mutedDocuments.has(doc.id) || !!doc.is_muted))}
                           />
                         </span>
                       </div>

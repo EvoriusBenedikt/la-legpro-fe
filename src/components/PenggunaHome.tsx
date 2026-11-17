@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Calendar, FileText, Files, FolderOpen, Grid2X2,
+  AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Bell, BellOff, Calendar, FileText, Files, FolderOpen, Grid2X2,
   Inbox, List, MoreVertical, Pencil, Plus, RefreshCw, Sparkles, Trash2,
 } from 'lucide-react';
 import PenggunaShell from './PenggunaShell';
@@ -10,7 +10,9 @@ import LoadingOrb from './LoadingOrb';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { RenameDialog, CreateWorkspaceModal } from './DocActionModals';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useAuth } from '../hooks/useAuth';
 import { useContractUpload } from '../hooks/useContractUpload';
+import { useDocumentNotifications } from '../hooks/useDocumentNotifications';
 import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
@@ -29,6 +31,74 @@ import './PenggunaHome.css';
    (gradient + arcs + glyph) is derived deterministically from the row id.
    All tokens are production (tokens.css), so both themes hold with no
    per-theme overrides. */
+
+const HERO_PAIRS = [
+  {
+    title1: 'Review agreements with',
+    titleEm: 'more clarity.',
+    body: 'A calm place for your contracts, clauses, questions, and the connections between them.',
+  },
+  {
+    title1: 'Query every statute with',
+    titleEm: 'instant speed.',
+    body: 'Search across thousands of pages of statutes, decrees, and compliance rules in seconds.',
+  },
+  {
+    title1: 'Verify compliance with',
+    titleEm: 'zero guesswork.',
+    body: 'Check every clause against active regulations and internal standards with full traceability.',
+  },
+  {
+    title1: 'Ground every contract in',
+    titleEm: 'trusted law.',
+    body: 'Anchor your AI contract reviews in verified statutes, official guidelines, and precedents.',
+  },
+  {
+    title1: 'Organize regulations with',
+    titleEm: 'total clarity.',
+    body: 'Structure complex legal frameworks, custom taxonomies, and policies in one unified archive.',
+  },
+  {
+    title1: 'Turn complex laws into',
+    titleEm: 'clear answers.',
+    body: 'Turn dense statutes, policies, and reference documents into clear, query-ready legal knowledge.',
+  },
+  {
+    title1: 'Navigate policies with',
+    titleEm: 'full confidence.',
+    body: 'Keep your governing regulations, internal playbooks, and audit rules aligned and accessible.',
+  },
+  {
+    title1: 'Connect legal rules to',
+    titleEm: 'every review.',
+    body: 'Link your active agreements directly to the statutes, clauses, and benchmarks that govern them.',
+  },
+] as const;
+
+const HERO_SESSION_KEY = 'la_hero_pair_v1';
+
+function pickSessionHeroIndex(token: string | null): number {
+  const sessionId = token ? token.slice(-16) : 'anon';
+  try {
+    const raw = sessionStorage.getItem(HERO_SESSION_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { sessionId?: string; idx?: number };
+      if (
+        parsed.sessionId === sessionId &&
+        typeof parsed.idx === 'number' &&
+        parsed.idx >= 0 &&
+        parsed.idx < HERO_PAIRS.length
+      ) {
+        return parsed.idx;
+      }
+    }
+    const idx = Math.floor(Math.random() * HERO_PAIRS.length);
+    sessionStorage.setItem(HERO_SESSION_KEY, JSON.stringify({ sessionId, idx }));
+    return idx;
+  } catch {
+    return Math.floor(Math.random() * HERO_PAIRS.length);
+  }
+}
 
 interface ComplianceHistoryRow {
   id: string;
@@ -101,6 +171,7 @@ export default function PenggunaHome() {
   const [loadError, setLoadError] = useState<Msg | null>(null);
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'grid' | 'list'>('grid');
+  const { unreadByNotebook, mutedNotebooks, toggleMute } = useDocumentNotifications();
   /* List view is sortable by date modified; newest first by default. */
   const [modifiedSort, setModifiedSort] = useState<'desc' | 'asc'>('desc');
   /* FEAT (2026-10-27 & 2026-11-06): opening a form modal to enter
@@ -167,9 +238,9 @@ export default function PenggunaHome() {
     }
   }, [menuFor]);
 
-  /* Initial load: honest loading + error states. The cards are NOTEBOOKS
-     (grouped notebooks, migration 014): one card per notebook with its
-     document count; the id is the notebook's root document. */
+  const { token } = useAuth();
+  const heroPair = useMemo(() => HERO_PAIRS[pickSessionHeroIndex(token)], [token]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -304,16 +375,16 @@ export default function PenggunaHome() {
       }}
     >
       <main className="ph-main">
-        {/* Hero — "Review agreements with more clarity." */}
+        {/* Hero — paired headline + subtext chosen once per login session */}
         <section className="ph-hero">
           <div className="ph-hero-copy">
             <span className="ph-eyebrow"><Sparkles size={14} aria-hidden="true" /> {t.homeEyebrow}</span>
             <h1>
-              {t.homeHeroTitle1}
+              <span className="ph-hero-line1">{heroPair.title1}</span>
               <br />
-              <em>{t.homeHeroTitleEm}</em>
+              <em className="ph-hero-em">{heroPair.titleEm}</em>
             </h1>
-            <p className="ph-body">{t.homeHeroBody}</p>
+            <p className="ph-body ph-hero-sub">{heroPair.body}</p>
           </div>
           <div className="ph-hero-right">
             <div className="ph-hero-stats" role="region" aria-label="Library statistics">
@@ -481,12 +552,23 @@ export default function PenggunaHome() {
                       const cover = coverFor(doc.id);
                       const name = doc.company_name ?? doc.filename;
                       const menuOpen = menuFor?.doc.id === doc.id;
+                      const wsUnread = unreadByNotebook[doc.id];
+                      const isMuted = mutedNotebooks.has(doc.id);
                       return (
                         <div key={doc.id} className={`ph-lib-card ph-compact-card ${cover.tint}`}>
                           <div className="ph-card-top">
                             <span className={`ph-glyph-chip ph-glyph-chip--compact ${cover.cls}`} aria-hidden="true">
                               <WorkspaceIcon name={doc.icon} size={18} className="ph-glyph-icon" />
                             </span>
+                            {isMuted ? (
+                              <span className="ph-ws-badge ph-ws-badge--muted" title={t.notifMutedBadge}>
+                                <BellOff size={10} aria-hidden="true" />
+                              </span>
+                            ) : wsUnread && wsUnread.unread_doc_count > 0 ? (
+                              <span className="ph-ws-badge" title={fill(t.notifWsUnreadCount, { n: wsUnread.unread_doc_count })}>
+                                {fill(t.notifWsUnreadCount, { n: formatNumber(wsUnread.unread_doc_count) })}
+                              </span>
+                            ) : null}
                             <button
                               type="button"
                               className="ph-card-menu-btn ph-card-menu-btn--compact"
@@ -539,6 +621,8 @@ export default function PenggunaHome() {
                     </div>
                     {sortedDocs.map((doc) => {
                       const cover = coverFor(doc.id);
+                      const wsUnread = unreadByNotebook[doc.id];
+                      const isMuted = mutedNotebooks.has(doc.id);
                       return (
                         <div key={doc.id} className="ph-lib-row" role="row">
                           <Link className="ph-lib-td ph-lib-td--name" to={`/contracts/${doc.id}`} role="cell" onClick={() => recordWorkspaceAccess(doc.id)}>
@@ -548,6 +632,15 @@ export default function PenggunaHome() {
                             <span className="ph-lib-name" title={doc.company_name ?? doc.filename}>
                               {doc.company_name ?? doc.filename}
                             </span>
+                            {isMuted ? (
+                              <span className="ph-ws-badge ph-ws-badge--muted" title={t.notifMutedBadge}>
+                                <BellOff size={10} aria-hidden="true" />
+                              </span>
+                            ) : wsUnread && wsUnread.unread_doc_count > 0 ? (
+                              <span className="ph-ws-badge">
+                                {fill(t.notifWsUnreadCount, { n: formatNumber(wsUnread.unread_doc_count) })}
+                              </span>
+                            ) : null}
                           </Link>
                           <Link className="ph-lib-td ph-lib-td--mod" to={`/contracts/${doc.id}`} role="cell" onClick={() => recordWorkspaceAccess(doc.id)}>
                             <Calendar size={13} aria-hidden="true" /> {formatDate(doc.modified_at ?? doc.created_at)}
@@ -556,6 +649,15 @@ export default function PenggunaHome() {
                             <Files size={13} aria-hidden="true" /> {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
                           </Link>
                           <div className="ph-lib-td ph-lib-td--actions" role="cell">
+                            <button
+                              type="button"
+                              className="ph-row-action-btn"
+                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); void toggleMute('notebook', doc.id, !isMuted); }}
+                              title={isMuted ? t.notifUnmuteWs : t.notifMuteWs}
+                              aria-label={isMuted ? t.notifUnmuteWs : t.notifMuteWs}
+                            >
+                              {isMuted ? <BellOff size={13} aria-hidden="true" /> : <Bell size={13} aria-hidden="true" />}
+                            </button>
                             <button
                               type="button"
                               className="ph-row-action-btn"
@@ -610,6 +712,21 @@ export default function PenggunaHome() {
             }}
           >
             <FolderOpen size={14} aria-hidden="true" /> {t.homeCardOpen}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            onClick={() => {
+              const currentlyMuted = mutedNotebooks.has(menuFor.doc.id);
+              void toggleMute('notebook', menuFor.doc.id, !currentlyMuted);
+              setMenuFor(null);
+            }}
+          >
+            {mutedNotebooks.has(menuFor.doc.id) ? (
+              <><Bell size={14} aria-hidden="true" /> {t.notifUnmuteWs}</>
+            ) : (
+              <><BellOff size={14} aria-hidden="true" /> {t.notifMuteWs}</>
+            )}
           </button>
           <button
             role="menuitem"

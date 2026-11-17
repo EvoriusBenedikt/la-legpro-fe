@@ -103,7 +103,92 @@
 .ed-topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ed-icon-tool {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-element);
+  color: var(--text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.ed-icon-tool:hover:not(:disabled) {
+  border-color: var(--border-highlight);
+  background: var(--bg-card);
+}
+
+.ed-icon-tool:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ed-icon-tool.is-active {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
+}
+
+.ed-icon-tool--primary {
+  background: var(--accent-color);
+  border-color: var(--accent-color);
+  color: #fff;
+}
+
+.ed-icon-tool--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.ed-tool-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.ed-topbar-right [data-tooltip] {
+  position: relative;
+}
+
+.ed-topbar-right [data-tooltip]:hover::after,
+.ed-topbar-right [data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--text-primary, #0f172a);
+  color: var(--bg-card, #ffffff);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 60;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
 }
 
 .ed-mode-group {
@@ -382,11 +467,11 @@
 
 /* A4 Paper Surface */
 .ed-paper {
-  --paper-pad-x: clamp(28px, 5vw, 72px);
-  --paper-pad-y: clamp(32px, 5vw, 68px);
+  --paper-pad-x: clamp(28px, 5vw, 83px);
+  --paper-pad-y: clamp(32px, 5vw, 83px);
   width: 100%;
-  max-width: 780px;
-  min-height: 920px;
+  max-width: 794px;
+  min-height: 1122px;
   padding: var(--paper-pad-y) var(--paper-pad-x);
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -4075,4 +4160,150 @@
   align-items: center;
   gap: 6px;
   font-size: 0.72rem;
+}
+
+.ed-status-pill--remote {
+  color: var(--accent-primary, #2563eb);
+  background: color-mix(in srgb, var(--accent-primary, #2563eb) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-primary, #2563eb) 26%, transparent);
+}
+
+/* ── Side-by-side bilingual contract table & view switcher ── */
+.bilingual-contract-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.bilingual-contract-table td {
+  vertical-align: top;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.bilingual-contract-table .bilingual-clause-row td {
+  width: 50%;
+}
+
+.bilingual-contract-table .bilingual-section-row td {
+  background: color-mix(in srgb, var(--bg-element, #f8fafc) 70%, transparent);
+}
+
+.ed-paper[data-bilingual-view="id"] .bilingual-contract-table .col-en {
+  display: none;
+}
+
+.ed-paper[data-bilingual-view="id"] .bilingual-contract-table .col-id {
+  width: 100%;
+}
+
+.ed-paper[data-bilingual-view="en"] .bilingual-contract-table .col-id {
+  display: none;
+}
+
+.ed-paper[data-bilingual-view="en"] .bilingual-contract-table .col-en {
+  width: 100%;
+}
+
+/* Borderless bilingual & layout tables match DOCX Viewer cleanly */
+.ed-paper table[data-borderless="true"],
+.ed-paper table.bilingual-contract-table.is-borderless {
+  border: none !important;
+  background: transparent;
+}
+
+.ed-paper table[data-borderless="true"] td,
+.ed-paper table[data-borderless="true"] th,
+.ed-paper table.bilingual-contract-table.is-borderless td,
+.ed-paper table.bilingual-contract-table.is-borderless th {
+  border: none !important;
+  vertical-align: top;
+}
+
+.ed-paper table.bilingual-contract-table.is-borderless .bilingual-section-row td {
+  background: transparent;
+}
+
+.ed-paper table.bilingual-contract-table.is-borderless tr:hover td,
+.ed-paper table.bilingual-contract-table.is-borderless tr:focus-within td {
+  background-color: var(--surface-subtle-hover, rgba(148, 163, 184, 0.06));
+}
+
+.ed-paper[data-show-guides="true"] table[data-borderless="true"] td,
+.ed-paper[data-show-guides="true"] table.bilingual-contract-table.is-borderless td {
+  outline: 1px dashed var(--border-color, #cbd5e1);
+  outline-offset: -1px;
+}
+
+.ed-bilingual-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ed-bilingual-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-element, #f8fafc);
+}
+
+.ed-bilingual-btn {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary, #475569);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ed-bilingual-btn.is-active {
+  background: var(--accent-primary, #2563eb);
+  color: #fff;
+}
+
+.ed-discrepancy-wrap {
+  position: relative;
+}
+
+.ed-status-pill--warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  cursor: pointer;
+}
+
+.ed-discrepancy-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 340px;
+  max-height: 320px;
+  overflow-y: auto;
+  z-index: 60;
+  background: var(--bg-card, #fff);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.15);
+}
+
+.ed-discrepancy-item {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  font-size: 12px;
+}
+
+.ed-discrepancy-item:last-child {
+  border-bottom: none;
+}
+
+.ed-discrepancy-item p {
+  margin: 4px 0 0;
+  color: var(--text-secondary, #475569);
 }

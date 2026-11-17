@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
-  FilePlus2, GitCompareArrows, Italic, Link2, MessageSquarePlus, Redo2,
+  AlertTriangle, ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
+  FilePlus2, GitCompareArrows, Italic, Lightbulb, Link2, MessageSquarePlus, Redo2,
   RemoveFormatting, RotateCcw, Save, Scissors, Search, ShieldCheck, Sparkles, Table2, TextSelect, Underline,
   Undo2, Users, X,
 } from 'lucide-react';
@@ -18,6 +18,8 @@ import EditorContextMenu, { type ContextMenuEntry } from './EditorContextMenu';
 import EditorSelectionPill from './EditorSelectionPill';
 import EditorFloatingGutter from './EditorFloatingGutter';
 import EditorRecommendationsRail from './EditorRecommendationsRail';
+import RecommendationHoverPopover from './RecommendationHoverPopover';
+import { useRecommendationPopover } from './useRecommendationPopover';
 import EditorVersionRail, { type DocumentVersionItem } from './EditorVersionRail';
 import EditorCollaboratorsModal, {
   type CollaboratorItem,
@@ -152,14 +154,15 @@ function isGarbledDraft(htmlOrText: string): boolean {
     const alpha = w.split('').filter((c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
     if (!alpha.length) continue;
 
-    if (alpha.length >= 3 && !alpha.some((c) => VOWELS.has(c))) {
+    if (alpha.length >= 4 && !alpha.some((c) => VOWELS.has(c))) {
       noVowelWords++;
     }
 
-    if (alpha.length >= 3) {
+    if (alpha.length >= 4) {
+      const collapsed = alpha.join('').toLowerCase().replace(/(ng|ny|sy|kh)/g, 'x');
       let run = 0;
       let maxRun = 0;
-      for (const c of alpha) {
+      for (const c of collapsed) {
         if (CONSONANTS.has(c)) {
           run++;
           if (run > maxRun) maxRun = run;
@@ -167,7 +170,7 @@ function isGarbledDraft(htmlOrText: string): boolean {
           run = 0;
         }
       }
-      if (maxRun >= 3) clusterWords++;
+      if (maxRun >= 5) clusterWords++;
     }
 
     if (/[\*\{\}\[\]\|\\~^;\$]/.test(w)) {
@@ -186,11 +189,11 @@ function isGarbledDraft(htmlOrText: string): boolean {
     : 0;
 
   return (
-    noVowelRatio > 0.05 ||
-    clusterRatio > 0.08 ||
-    vowelRatio < 0.20 ||
-    gluedWords >= 2 ||
-    symbolRatio > 0.04
+    noVowelRatio > 0.15 ||
+    clusterRatio > 0.12 ||
+    vowelRatio < 0.18 ||
+    gluedWords >= 8 ||
+    symbolRatio > 0.10
   );
 }
 
@@ -223,6 +226,7 @@ export default function DocumentEditor({
   const [confirmReImport, setConfirmReImport] = useState(false);
 
   const paperRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const initializedReportRef = useRef<string | null>(null);
@@ -238,7 +242,6 @@ export default function DocumentEditor({
   const [versions, setVersions] = useState<DocumentVersionItem[]>([]);
   const [isLoadingVersions, setIsLoadingVersions] = useState<boolean>(false);
   const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
-  const [knownDraftUpdatedAt, setKnownDraftUpdatedAt] = useState<string | null>(null);
   const lastTypingTimeRef = useRef<number>(0);
 
   const myColorTheme = useMemo(
@@ -253,7 +256,7 @@ export default function DocumentEditor({
       .filter(({ c }) => c.status === 'BERESIKO' || c.status === 'FATAL')
       .map(({ c, idx }) => {
         const status = c.status as 'FATAL' | 'BERESIKO';
-        const orig = (c.isi_pasal || '').trim();
+        const orig = (c.isi_pasal || c.deskripsi || c.teks || '').replace(/\[seg_\d+\]\s*/gi, ' ').trim();
         const rec = (c.rekomendasi || '').trim();
         return {
           id: `rec-${idx}`,
@@ -263,7 +266,10 @@ export default function DocumentEditor({
           originalText: orig,
           explanation: (c.penjelasan || '').trim(),
           regulation: (c.pasal_regulasi_terkait || '').trim(),
+          advisoryNote: rec,
+          supportingRegulations: Array.isArray(c.supporting_regulations) ? c.supporting_regulations : [],
           suggestedRevision: generateInitialRevision(orig, rec, status),
+          aiDrafted: false,
           state: 'pending' as const,
         };
       });
@@ -344,6 +350,29 @@ export default function DocumentEditor({
   const [recheckResult, setRecheckResult] = useState<RecheckResult | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  const saveStatusRef = useRef<SaveStatus>('saved');
+  saveStatusRef.current = saveStatus;
+  const knownDraftUpdatedAtRef = useRef<string | null>(null);
+  const historyIdxRef = useRef<number>(0);
+  const pasalResultsRef = useRef(pasalResults);
+  pasalResultsRef.current = pasalResults;
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  const [remoteUpdateAuthor, setRemoteUpdateAuthor] = useState<string | null>(null);
+  const [bilingualView, setBilingualView] = useState<'both' | 'id' | 'en'>('both');
+  const [isBilingual, setIsBilingual] = useState(false);
+  const [isBorderless, setIsBorderless] = useState(false);
+  const [showColumnGuides, setShowColumnGuides] = useState(false);
+  const [governingLang, setGoverningLang] = useState<string | null>(null);
+  const [discrepancies, setDiscrepancies] = useState<Array<{
+    segment_id: string;
+    severity: string;
+    category: string;
+    en_excerpt: string;
+    id_excerpt: string;
+    explanation: string;
+  }>>([]);
+  const [discrepancyOpen, setDiscrepancyOpen] = useState(false);
   const [draftVersion, setDraftVersion] = useState<number>(1);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -385,6 +414,19 @@ export default function DocumentEditor({
     }
   }, [reportId, startingHtml]);
 
+  const recommendationsRef = useRef(recommendations);
+  recommendationsRef.current = recommendations;
+
+  const applyPendingHighlights = useCallback(() => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    recommendationsRef.current.forEach((rec) => {
+      if (rec.state === 'pending') {
+        highlightClauseInDom(paper, rec.id, rec.originalText, rec.status);
+      }
+    });
+  }, []);
+
   /* Load persisted draft & comments from backend */
   useEffect(() => {
     let cancelled = false;
@@ -398,10 +440,12 @@ export default function DocumentEditor({
       setIsLoadingDraft(false);
       if (paperRef.current) {
         paperRef.current.innerHTML = cleanHtml;
+        applyPendingHighlights();
       }
     };
 
     (async () => {
+      api.post(`/api/contracts/${reportId}/mark-read`).catch(() => {});
       let draftLoaded = false;
       try {
         const res = await api.get(`/api/contracts/${reportId}/editor`);
@@ -409,7 +453,19 @@ export default function DocumentEditor({
         const plain = contentHtml ? contentHtml.replace(/<[^>]+>/g, '').trim() : '';
         if (res.data?.is_owner !== undefined) setIsOwner(Boolean(res.data.is_owner));
         if (res.data?.my_color_index !== undefined) setMyColorIndex(res.data.my_color_index);
-        if (res.data?.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
+        if (res.data?.updated_at) {
+          knownDraftUpdatedAtRef.current = res.data.updated_at;
+        }
+        if (res.data?.is_bilingual || (contentHtml && contentHtml.includes('bilingual-contract-table'))) {
+          setIsBilingual(true);
+        }
+        if (contentHtml && (contentHtml.includes('data-borderless="true"') || contentHtml.includes('is-borderless'))) {
+          setIsBorderless(true);
+        }
+        if (res.data?.governing_language) setGoverningLang(res.data.governing_language);
+        if (Array.isArray(res.data?.translation_discrepancies)) {
+          setDiscrepancies(res.data.translation_discrepancies);
+        }
         if (!cancelled && contentHtml && plain.length >= 20 && !isGarbledDraft(plain)) {
           localStorage.setItem(localCacheKey, contentHtml);
           applyLoadedHtml(contentHtml, res.data.version || 1);
@@ -429,24 +485,25 @@ export default function DocumentEditor({
         }
       }
 
-      if (!draftLoaded && !cancelled && Array.isArray(pasalResults) && pasalResults.length > 0) {
+      if (!draftLoaded && !cancelled && Array.isArray(pasalResultsRef.current) && pasalResultsRef.current.length > 0) {
         // Fallback 2: Construct structured, seamlessly paginated HTML from passed pasalResults & summary props
         const PAGE_BREAK_HTML = '<div class="ed-page-break" contenteditable="false" role="separator" aria-label="Page Break" data-page-break="true"></div>';
         const TARGET_PAGE_CHARS = 2100;
         const MIN_PAGE_CHARS = 1200;
 
-        const docTitle = summary?.jenis_dokumen || (filename ? filename.replace(/\.[^/.]+$/, '') : 'Dokumen Kontrak');
+        const curSummary = summaryRef.current;
+        const docTitle = curSummary?.jenis_dokumen || (filename ? filename.replace(/\.[^/.]+$/, '') : 'Dokumen Kontrak');
         const parts: string[] = [`<h1 class="ed-paper-title">${escapeHtml(docTitle)}</h1>`];
-        if (summary?.pokok_perjanjian) {
-          parts.push(`<p class="ed-clause-subheading" style="text-align: center;"><strong>${escapeHtml(summary.pokok_perjanjian)}</strong></p>`);
+        if (curSummary?.pokok_perjanjian) {
+          parts.push(`<p class="ed-clause-subheading" style="text-align: center;"><strong>${escapeHtml(curSummary.pokok_perjanjian)}</strong></p>`);
         }
-        if (summary?.pihak_pertama || summary?.pihak_kedua) {
-          parts.push(`<p class="ed-doc-p" style="text-align: center; margin-bottom: 24px;">Antara <strong>${escapeHtml(summary.pihak_pertama || '-')}</strong> dan <strong>${escapeHtml(summary.pihak_kedua || '-')}</strong></p>`);
+        if (curSummary?.pihak_pertama || curSummary?.pihak_kedua) {
+          parts.push(`<p class="ed-doc-p" style="text-align: center; margin-bottom: 24px;">Antara <strong>${escapeHtml(curSummary.pihak_pertama || '-')}</strong> dan <strong>${escapeHtml(curSummary.pihak_kedua || '-')}</strong></p>`);
         }
 
         let currentPageChars = parts.join('').replace(/<[^>]+>/g, '').length;
 
-        pasalResults.forEach((c) => {
+        pasalResultsRef.current.forEach((c) => {
           const pasalTitle = (c.pasal || c.judul || '').trim();
           const isiText = (c.isi_pasal || c.deskripsi || c.teks || '').trim();
           const clauseChars = pasalTitle.length + isiText.length;
@@ -517,7 +574,7 @@ export default function DocumentEditor({
     return () => {
       cancelled = true;
     };
-  }, [reportId, localCacheKey, localCommentsKey, pasalResults, summary, filename]);
+  }, [reportId, localCacheKey, localCommentsKey, filename]);
 
   /* Ensure contentEditable DOM property matches read-only state */
   useEffect(() => {
@@ -545,7 +602,9 @@ export default function DocumentEditor({
           content_html: htmlToSave,
         });
         if (res.data?.version) setDraftVersion(res.data.version);
-        if (res.data?.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
+        if (res.data?.updated_at) {
+          knownDraftUpdatedAtRef.current = res.data.updated_at;
+        }
         setSaveStatus('saved');
       } catch {
         /* Saved locally in localStorage even when API is unreachable */
@@ -696,19 +755,32 @@ export default function DocumentEditor({
         const res = await api.post(`/api/contracts/${reportId}/editor/heartbeat`, {
           is_typing: isTyping,
           active_clause: activeClause,
-          known_updated_at: knownDraftUpdatedAt,
+          known_updated_at: knownDraftUpdatedAtRef.current,
         });
         if (res.data?.active_users) {
           setActivePresence(res.data.active_users);
         }
-        if (res.data?.latest_draft && !isTyping && paperRef.current) {
+        if (res.data?.latest_draft && !isTyping && saveStatusRef.current === 'saved' && paperRef.current) {
           const remote = res.data.latest_draft;
-          if (remote.content_html && remote.updated_at !== knownDraftUpdatedAt) {
-            setKnownDraftUpdatedAt(remote.updated_at);
+          if (
+            remote.content_html &&
+            remote.updated_at &&
+            remote.updated_at !== knownDraftUpdatedAtRef.current
+          ) {
+            knownDraftUpdatedAtRef.current = remote.updated_at;
             setDraftVersion(remote.version);
             paperRef.current.innerHTML = sanitizeTextEncoding(remote.content_html);
-            setHistory((prev) => [...prev.slice(0, historyIdx + 1), remote.content_html]);
-            setHistoryIdx((prev) => prev + 1);
+            setHistory((prev) => {
+              const next = [...prev.slice(0, historyIdxRef.current + 1), remote.content_html];
+              historyIdxRef.current = next.length - 1;
+              setHistoryIdx(next.length - 1);
+              return next;
+            });
+            if (remote.editor_name) {
+              setRemoteUpdateAuthor(remote.editor_name);
+              window.setTimeout(() => setRemoteUpdateAuthor(null), 5000);
+            }
+            api.post(`/api/contracts/${reportId}/mark-read`).catch(() => {});
           }
         }
       } catch {
@@ -721,7 +793,7 @@ export default function DocumentEditor({
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [reportId, knownDraftUpdatedAt, historyIdx, getActiveClauseTitle]);
+  }, [reportId, getActiveClauseTitle]);
 
   /* Parse tracked changes (<ins class="ed-suggest-ins"> / <del class="ed-suggest-del">) from currentHtml */
   const trackedChanges = useMemo<TrackedChange[]>(() => {
@@ -835,7 +907,7 @@ export default function DocumentEditor({
           paperRef.current.innerHTML = cleanHtml;
           commitSnapshot(cleanHtml);
           if (res.data.draft_version) setDraftVersion(res.data.draft_version);
-          if (res.data.updated_at) setKnownDraftUpdatedAt(res.data.updated_at);
+          if (res.data.updated_at) knownDraftUpdatedAtRef.current = res.data.updated_at;
           setSaveStatus('saved');
         }
       } catch (err) {
@@ -1160,6 +1232,7 @@ export default function DocumentEditor({
     try {
       const res = await api.post(`/api/contracts/${reportId}/editor/export/docx`, {
         content_html: htmlSnapshot,
+        bilingual_view: isBilingual ? bilingualView : 'both',
       });
       if (res.data?.data) {
         const binary = atob(res.data.data);
@@ -1201,7 +1274,8 @@ export default function DocumentEditor({
       if (res.data?.content_html) {
         userHasEditedRef.current = false;
         let nextHtml = sanitizeTextEncoding(res.data.content_html);
-        if (isGarbledDraft(nextHtml) && Array.isArray(pasalResults) && pasalResults.length > 0) {
+        const nextPlain = nextHtml.replace(/<[^>]+>/g, ' ').trim();
+        if (isGarbledDraft(nextPlain) && Array.isArray(pasalResults) && pasalResults.length > 0) {
           const docTitle = summary?.jenis_dokumen || (filename ? filename.replace(/\.[^/.]+$/, '') : 'Dokumen Kontrak');
           const parts: string[] = [`<h1 class="ed-paper-title">${escapeHtml(docTitle)}</h1>`];
           if (summary?.pokok_perjanjian) {
@@ -1227,10 +1301,17 @@ export default function DocumentEditor({
         localStorage.setItem(localCacheKey, nextHtml);
         setHistory([nextHtml]);
         setHistoryIdx(0);
+        historyIdxRef.current = 0;
         if (res.data.version) setDraftVersion(res.data.version);
+        if (res.data.updated_at) {
+          knownDraftUpdatedAtRef.current = res.data.updated_at;
+        }
+        setIsBilingual(Boolean(res.data.is_bilingual || nextHtml.includes('bilingual-contract-table')));
+        setIsBorderless(nextHtml.includes('data-borderless="true"') || nextHtml.includes('is-borderless'));
         setSaveStatus('saved');
         if (paperRef.current) {
           paperRef.current.innerHTML = nextHtml;
+          applyPendingHighlights();
         }
       }
     } catch (err) {
@@ -1243,22 +1324,27 @@ export default function DocumentEditor({
   /* Auto-scan paper canvas and apply recommendation highlights */
   useEffect(() => {
     if (!paperRef.current || isLoadingDraft) return;
-    const paper = paperRef.current;
-    recommendations.forEach((rec) => {
-      if (rec.state === 'pending') {
-        highlightClauseInDom(paper, rec.id, rec.originalText, rec.status);
-      }
+    const raf = window.requestAnimationFrame(() => {
+      applyPendingHighlights();
     });
-  }, [isLoadingDraft, recommendations]);
+    return () => window.cancelAnimationFrame(raf);
+  }, [isLoadingDraft, history.length, recommendations, applyPendingHighlights]);
 
   const handleSelectRecommendation = useCallback((recId: string) => {
     setActiveRecId(recId);
     if (!paperRef.current) return;
     paperRef.current.querySelectorAll('[data-active-rec]').forEach((el) => el.removeAttribute('data-active-rec'));
-    const targets = paperRef.current.querySelectorAll<HTMLElement>(`[data-rec-id="${recId}"]`);
+    let targets = paperRef.current.querySelectorAll<HTMLElement>(`[data-rec-id="${recId}"]`);
+    if (targets.length === 0) {
+      const rec = recommendations.find((r) => r.id === recId);
+      if (rec && rec.state === 'pending') {
+        highlightClauseInDom(paperRef.current, rec.id, rec.originalText, rec.status);
+        targets = paperRef.current.querySelectorAll<HTMLElement>(`[data-rec-id="${recId}"]`);
+      }
+    }
     targets.forEach((el) => el.setAttribute('data-active-rec', 'true'));
     targets[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, []);
+  }, [recommendations]);
 
   const handleTextChangeRecommendation = useCallback((recId: string, newText: string) => {
     setRecommendations((prev) =>
@@ -1275,21 +1361,31 @@ export default function DocumentEditor({
         const res = await api.post(`/api/contracts/${reportId}/editor/ai-assist`, {
           clause_text: rec.originalText,
           preset: 'compliance',
-          recommendation: rec.explanation || rec.regulation,
+          recommendation: rec.advisoryNote || rec.explanation || rec.regulation,
         });
         if (res.data?.rewritten) {
-          handleTextChangeRecommendation(recId, res.data.rewritten);
+          setRecommendations((prev) =>
+            prev.map((r) => (r.id === recId ? { ...r, suggestedRevision: res.data.rewritten, aiDrafted: true } : r))
+          );
         }
       } catch {
         /* Fallback to synthesized clause */
-        const fallbackText = generateInitialRevision(rec.originalText, rec.explanation, rec.status);
-        handleTextChangeRecommendation(recId, fallbackText);
+        const fallbackText = generateInitialRevision(rec.originalText, rec.advisoryNote || rec.explanation, rec.status);
+        setRecommendations((prev) =>
+          prev.map((r) => (r.id === recId ? { ...r, suggestedRevision: fallbackText, aiDrafted: true } : r))
+        );
       } finally {
         setGeneratingRecId(null);
       }
     },
-    [recommendations, reportId, handleTextChangeRecommendation]
+    [recommendations, reportId]
   );
+
+  const handleDiscardRecommendationDraft = useCallback((recId: string) => {
+    setRecommendations((prev) =>
+      prev.map((r) => (r.id === recId ? { ...r, aiDrafted: false } : r))
+    );
+  }, []);
 
   const handleApplyRecommendation = useCallback(
     (recId: string) => {
@@ -1352,6 +1448,32 @@ export default function DocumentEditor({
     syncFromDom();
   }, [recommendations, myColorIndex, authorName, syncFromDom]);
 
+  const recPopover = useRecommendationPopover(paperRef, popoverRef, !isLoadingDraft);
+
+  const handleEscalateRecToComment = useCallback(
+    (rec: EditorRecommendation) => {
+      if (pendingComment && paperRef.current) {
+        paperRef.current.querySelectorAll(`[data-comment-id="${pendingComment.id}"]`).forEach((el) => unwrapElement(el));
+      }
+      const newId = `cmt-${Date.now()}`;
+      const paper = paperRef.current;
+      if (paper) {
+        const firstMark = paper.querySelector<HTMLElement>(`.ed-rec-highlight[data-rec-id="${rec.id}"]`);
+        if (firstMark) {
+          const anchor = document.createElement('mark');
+          anchor.className = 'ed-comment-anchor';
+          anchor.setAttribute('data-comment-id', newId);
+          while (firstMark.firstChild) anchor.appendChild(firstMark.firstChild);
+          firstMark.appendChild(anchor);
+        }
+      }
+      const cite = rec.regulation || rec.pasal;
+      setPendingComment({ id: newId, selectedText: rec.originalText });
+      setPendingCommentText(`[${cite}] ${rec.explanation}`);
+    },
+    [pendingComment]
+  );
+
   /* Clicking a recommendation, tracked change or comment highlight directly on the paper selects its card in the rail */
   const handlePaperClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!paperRef.current) return;
@@ -1359,6 +1481,7 @@ export default function DocumentEditor({
     if (recEl) {
       const recId = recEl.getAttribute('data-rec-id');
       if (recId) {
+        recPopover.pinFromElement(recEl);
         setActiveTab('recommendations');
         handleSelectRecommendation(recId);
         return;
@@ -1860,74 +1983,140 @@ export default function DocumentEditor({
                   : `${t.edStatusSaved || 'Tersimpan'} · v${draftVersion}`}
             </span>
           </span>
+          {remoteUpdateAuthor && (
+            <span className="ed-status-pill ed-status-pill--remote" role="status">
+              <span>{fill(t.notifLiveUpdatedBy, { name: remoteUpdateAuthor })}</span>
+            </span>
+          )}
         </div>
 
         <div className="ed-topbar-right">
+          {isBilingual && (
+            <div className="ed-bilingual-controls">
+              {governingLang && (
+                <span className="ed-status-pill" title={fill(t.edBilingualGov, { lang: governingLang.toUpperCase() })}>
+                  {fill(t.edBilingualGov, { lang: governingLang.toUpperCase() })}
+                </span>
+              )}
+              <div className="ed-bilingual-toggle" role="group" aria-label="Bilingual view mode">
+                {(['both', 'id', 'en'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`ed-bilingual-btn${bilingualView === mode ? ' is-active' : ''}`}
+                    onClick={() => setBilingualView(mode)}
+                  >
+                    {mode === 'both' ? t.edBilingualBoth : mode === 'id' ? t.edBilingualId : t.edBilingualEn}
+                  </button>
+                ))}
+              </div>
+              {isBorderless && (
+                <button
+                  type="button"
+                  className={`ed-icon-tool${showColumnGuides ? ' is-active' : ''}`}
+                  onClick={() => setShowColumnGuides((v) => !v)}
+                  data-tooltip={showColumnGuides ? t.edHideGuides : t.edShowGuides}
+                  aria-label={showColumnGuides ? t.edHideGuides : t.edShowGuides}
+                  aria-pressed={showColumnGuides}
+                >
+                  <Table2 size={15} aria-hidden="true" />
+                </button>
+              )}
+              {discrepancies.length > 0 && (
+                <div className="ed-discrepancy-wrap">
+                  <button
+                    type="button"
+                    className="ed-status-pill ed-status-pill--warn"
+                    onClick={() => setDiscrepancyOpen((o) => !o)}
+                    data-tooltip={fill(t.edDiscrepanciesBadge, { n: discrepancies.length })}
+                    aria-label={fill(t.edDiscrepanciesBadge, { n: discrepancies.length })}
+                  >
+                    <AlertTriangle size={13} aria-hidden="true" />
+                    <span>{discrepancies.length}</span>
+                  </button>
+                  {discrepancyOpen && (
+                    <div className="ed-discrepancy-popover" role="dialog" aria-label="Translation discrepancies">
+                      {discrepancies.map((d, idx) => (
+                        <div key={`${d.segment_id}-${idx}`} className="ed-discrepancy-item">
+                          <strong>{d.segment_id} · {d.category}</strong>
+                          <p>{d.explanation}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {recommendations.length > 0 && (
             <button
               type="button"
-              className="ed-save-btn"
+              className={`ed-icon-tool${activeTab === 'recommendations' ? ' is-active' : ''}`}
               aria-pressed={activeTab === 'recommendations'}
               onClick={() => setActiveTab('recommendations')}
-              title="Lihat Rekomendasi Klausul AI"
+              data-tooltip={`${t.edTabRecommendations || 'Rekomendasi AI'}${pendingRecommendationsCount > 0 ? ` (${pendingRecommendationsCount})` : ''}`}
+              aria-label={t.edTabRecommendations || 'Rekomendasi AI'}
             >
-              <Sparkles size={14} className="text-amber-500" aria-hidden="true" />
-              <span>
-                {t.edTabRecommendations || 'Rekomendasi AI'}
-                {pendingRecommendationsCount > 0 ? ` (${pendingRecommendationsCount})` : ''}
-              </span>
+              <Lightbulb size={15} className="text-amber-500" aria-hidden="true" />
+              {pendingRecommendationsCount > 0 && (
+                <span className="ed-tool-badge">{pendingRecommendationsCount}</span>
+              )}
             </button>
           )}
 
           {pdfPreviewUrl && (
             <button
               type="button"
-              className="ed-save-btn"
+              className={`ed-icon-tool${splitPdfOpen ? ' is-active' : ''}`}
               aria-pressed={splitPdfOpen}
               onClick={() => setSplitPdfOpen((o) => !o)}
+              data-tooltip={isDocx ? 'Original DOCX' : t.edSplitPdf}
+              aria-label={isDocx ? 'Original DOCX' : t.edSplitPdf}
             >
-              <Columns2 size={14} aria-hidden="true" />
-              <span>{isDocx ? 'Original DOCX' : t.edSplitPdf}</span>
+              <Columns2 size={15} aria-hidden="true" />
             </button>
           )}
 
           <button
             type="button"
-            className="ed-save-btn"
+            className={`ed-icon-tool${aiAssistOpen ? ' is-active' : ''}`}
             aria-pressed={aiAssistOpen}
             disabled={isReadOnly}
             onClick={handleToggleAiAssistant}
+            data-tooltip={t.edAiAssistBtn}
+            aria-label={t.edAiAssistBtn}
           >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>{t.edAiAssistBtn}</span>
+            <Sparkles size={15} aria-hidden="true" />
           </button>
 
           <button
             type="button"
-            className="ed-save-btn"
+            className="ed-icon-tool"
             onClick={() => void handleRecheckCompliance()}
+            data-tooltip={t.edRecheckBtn}
+            aria-label={t.edRecheckBtn}
           >
-            <ShieldCheck size={14} aria-hidden="true" />
-            <span>{t.edRecheckBtn}</span>
+            <ShieldCheck size={15} aria-hidden="true" />
           </button>
 
           <button
             type="button"
-            className="ed-save-btn"
+            className="ed-icon-tool"
             onClick={() => void handleExportDocx()}
+            data-tooltip={t.edExportDocx}
+            aria-label={t.edExportDocx}
           >
-            <Download size={14} aria-hidden="true" />
-            <span>{t.edExportDocx}</span>
+            <Download size={15} aria-hidden="true" />
           </button>
 
           <button
             type="button"
-            className="ed-save-btn"
-            title={t.edReImportSource}
+            className="ed-icon-tool"
+            data-tooltip={t.edReImportSource}
+            aria-label={t.edReImportSource}
             onClick={() => setConfirmReImport(true)}
           >
-            <RotateCcw size={14} aria-hidden="true" />
-            <span>{t.edReImportSource}</span>
+            <RotateCcw size={15} aria-hidden="true" />
           </button>
           {confirmReImport && (
             <SimpleConfirmDialog
@@ -1941,14 +2130,15 @@ export default function DocumentEditor({
 
           <button
             type="button"
-            className="ed-save-btn"
+            className="ed-icon-tool ed-icon-tool--primary"
             disabled={isReadOnly || saveStatus === 'saving'}
+            data-tooltip={t.edSaveNow}
+            aria-label={t.edSaveNow}
             onClick={() => {
               if (paperRef.current) void persistDraft(paperRef.current.innerHTML);
             }}
           >
-            <Save size={14} aria-hidden="true" />
-            <span>{t.edSaveNow}</span>
+            <Save size={15} aria-hidden="true" />
           </button>
 
           {/* Live presence indicator & Collaborators button */}
@@ -1967,7 +2157,8 @@ export default function DocumentEditor({
               type="button"
               className="ed-collaborators-btn"
               onClick={() => setCollaboratorsModalOpen(true)}
-              title={t.edCollaboratorsBtn || 'Kelola Kolaborator'}
+              data-tooltip={t.edCollaboratorsBtn || 'Kelola Kolaborator'}
+              aria-label={t.edCollaboratorsBtn || 'Kelola Kolaborator'}
             >
               <div className="ed-avatar-stack">
                 {collaborators.slice(0, 3).map((collab) => {
@@ -1987,7 +2178,6 @@ export default function DocumentEditor({
                 })}
               </div>
               <Users size={14} aria-hidden="true" />
-              <span>{t.edCollaboratorsBtn || 'Kolaborator'}</span>
               {collaborators.length > 0 && (
                 <span className="ed-collab-count-pill">{collaborators.length}</span>
               )}
@@ -2127,6 +2317,8 @@ export default function DocumentEditor({
               <div
                 ref={paperRef}
                 className="ed-paper"
+                data-bilingual-view={isBilingual ? bilingualView : undefined}
+                data-show-guides={showColumnGuides ? 'true' : undefined}
                 role="textbox"
                 aria-multiline="true"
                 contentEditable={!isReadOnly}
@@ -2263,6 +2455,30 @@ export default function DocumentEditor({
           <span>{activeFormat.zoom}%</span>
         </div>
       </footer>
+
+      {recPopover.popover && (
+        <RecommendationHoverPopover
+          popover={recPopover.popover}
+          popoverRef={popoverRef}
+          recommendations={recommendations}
+          generatingRecId={generatingRecId}
+          disabled={isReadOnly}
+          onMouseEnter={recPopover.onPopoverMouseEnter}
+          onMouseLeave={recPopover.onPopoverMouseLeave}
+          onClose={recPopover.close}
+          onPin={recPopover.pinCurrent}
+          onStepIdx={recPopover.setActiveIdx}
+          onDraftAiFix={handleAiRefineRecommendation}
+          onTextChange={handleTextChangeRecommendation}
+          onApplyFix={handleApplyRecommendation}
+          onDiscardDraft={handleDiscardRecommendationDraft}
+          onEscalateToComment={handleEscalateRecToComment}
+          onJumpToPanel={(recId) => {
+            setActiveTab('recommendations');
+            handleSelectRecommendation(recId);
+          }}
+        />
+      )}
 
       {collaboratorsModalOpen && (
         <EditorCollaboratorsModal
