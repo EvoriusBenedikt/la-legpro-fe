@@ -1452,6 +1452,48 @@ h6 {
   width: 100%;
 }
 
+.chat-next-suggestions {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat-next-suggestions-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.2px;
+}
+
+.chat-next-suggestions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-next-suggestion-chip {
+  appearance: none;
+  background: var(--bg-element);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chat-next-suggestion-chip:hover {
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-element));
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border-color));
+  color: var(--primary);
+}
+
 /* Uppercase Stamp Rule (DESIGN.md): 700 / 0.7rem / 0.4px */
 .sources-label {
   margin-top: 16px;

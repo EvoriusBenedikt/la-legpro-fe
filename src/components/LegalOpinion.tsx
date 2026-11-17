@@ -39,6 +39,7 @@ interface Message {
   sources?: Source[];
   action_proposal?: AgentActionProposal | null;
   tool_steps?: AgentToolStep[];
+  suggested_actions?: string[];
   /** 'greeting': set on the seeded first message of a fresh conversation;
       renders the bot mascot above the bubble copy. Absent on older stored
       history — cosmetic only, fully backwards-compatible.
@@ -978,6 +979,9 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
               sources: data.sources,
               ...(data.action_proposal ? { action_proposal: data.action_proposal } : {}),
               ...(Array.isArray(data.tool_steps) && data.tool_steps.length > 0 ? { tool_steps: data.tool_steps } : {}),
+              ...(Array.isArray(data.suggested_actions) && data.suggested_actions.length > 0
+                ? { suggested_actions: data.suggested_actions }
+                : {}),
             }
           ]
         };
@@ -1276,22 +1280,24 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     if (chip?.id) deleteAttachment(chip.id).catch(() => undefined);
   };
 
-  const handleSend = async () => {
+  const handleSend = async (overrideText?: unknown) => {
+    const textOverride = typeof overrideText === 'string' ? overrideText : undefined;
+    const rawText = (textOverride ?? input).trim();
     /* isLoading guard (2026-10-08 critique remediation P1-2): Enter during
        a live round trip must not queue a second request. */
-    if (isLoading || !input.trim() || !activeConversation) return;
+    if (isLoading || !rawText || !activeConversation) return;
     /* Attach gate (spec §7): chips still uploading/processing block the
        send — the button mirrors this via aria-disabled + the hint line,
        and the Enter keydown path lands here too. */
-    if (attachBlocked) return;
+    if (!textOverride && attachBlocked) return;
 
     const now = nowMs();
-    const userContent = input.trim();
+    const userContent = rawText;
     /* Ready chips ride along as attachment_ids; failed chips are left
        behind (the user can X them) and cleared with the row below. */
-    const readyIds = visiblePending
-      .filter((p) => p.status === 'ready' && p.id)
-      .map((p) => p.id as string);
+    const readyIds = !textOverride
+      ? visiblePending.filter((p) => p.status === 'ready' && p.id).map((p) => p.id as string)
+      : [];
     const userMessage: Message = {
       id: now,
       role: 'user',
@@ -1309,11 +1315,13 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
       updatedAt: now,
       messages: [...c.messages, userMessage],
     }));
-    setInput('');
-    if (textareaRef.current) textareaRef.current.style.height = '40px';
-    /* Clear exactly this conversation's chips (others stay in state, hidden
-       until the user switches back). */
-    setPending((prev) => prev.filter((p) => p.convId !== activeConversation.id));
+    if (!textOverride) {
+      setInput('');
+      if (textareaRef.current) textareaRef.current.style.height = '40px';
+      /* Clear exactly this conversation's chips (others stay in state, hidden
+         until the user switches back). */
+      setPending((prev) => prev.filter((p) => p.convId !== activeConversation.id));
+    }
     /* Promote chips to history: refetch the server list so the message row
        about to render finds its metas (it would otherwise ghost — its ids
        postdate the list fetched on conversation activation). */
@@ -1729,7 +1737,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                 </div>
               </div>
             )}
-            {!isFreshGreeting(messages, isLoading) && messages.map((msg) => (
+            {!isFreshGreeting(messages, isLoading) && messages.map((msg, msgIdx) => (
               msg.kind === 'error' ? (
                 /* First-class failure row (2026-10-08 critique remediation
                    P1-3): toast grammar — semantic danger edge + icon — and
@@ -1827,12 +1835,34 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                       >
                         {linkifyCitations(normalizeMarkdown(msg.content), msg.sources?.length ?? 0)}
                       </ReactMarkdown>
+                      {msg.role === 'ai' &&
+                        msgIdx === messages.length - 1 &&
+                        !isLoading &&
+                        msg.suggested_actions &&
+                        msg.suggested_actions.length > 0 && (
+                        <div className="chat-next-suggestions" aria-label={locale === 'en' ? 'Suggested next steps' : 'Saran langkah berikutnya'}>
+                          <span className="chat-next-suggestions-label">
+                            {locale === 'en' ? 'Suggested next steps:' : 'Saran langkah berikutnya:'}
+                          </span>
+                          <div className="chat-next-suggestions-list">
+                            {msg.suggested_actions.map((suggestion, sIdx) => (
+                              <button
+                                key={`${msg.id}-sug-${sIdx}`}
+                                type="button"
+                                className="chat-next-suggestion-chip"
+                                onClick={() => handleSend(suggestion)}
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {/* Only show sources when the answer actually references the knowledge base.
-                      Hide for general questions, greetings, or responses that don't need citations. */}
-                  {msg.sources && msg.sources.length > 0 && (
+                  {/* Only show sources when the answer actually cites them with [n]. */}
+                  {msg.sources && msg.sources.length > 0 && /\[\d{1,2}\]/.test(msg.content) && (
                     <div className="sources-container">
                       <div className="sources-label">{t.opSources}</div>
                       {msg.sources.map((source, index) => (
