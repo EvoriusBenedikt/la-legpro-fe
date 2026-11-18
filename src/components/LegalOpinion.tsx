@@ -531,7 +531,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     // measurement is unaffected.
     const ph = el.placeholder;
     el.placeholder = '';
-    const content = el.scrollHeight;
+    const content = Math.max(el.scrollHeight, 58);
     el.placeholder = ph;
     el.style.height = `${Math.min(content, 200)}px`;
     // The scrollbar channel (and its themed paint) exists only past the

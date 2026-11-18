@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
-  FilePlus2, GitCompareArrows, Italic, Lightbulb, Link2, MessageSquarePlus, Redo2,
+  FilePlus2, GitCompareArrows, Italic, Lightbulb, Link2, MessageSquarePlus, MoreHorizontal, Redo2,
   RemoveFormatting, RotateCcw, Save, Scissors, Search, ShieldCheck, Sparkles, Table2, TextSelect, Underline,
   Undo2, Users, X,
 } from 'lucide-react';
@@ -216,11 +216,15 @@ const MAX_HISTORY = 60;
 export default function DocumentEditor({
   reportId,
   filename,
-  summary,
-  pasalResults,
+  summary: initialSummary,
+  pasalResults: initialPasalResults,
   pdfPreviewUrl,
   onBackToPreview,
 }: DocumentEditorProps) {
+  const [summary, setSummary] = useState<ComplianceSummary | null>(initialSummary);
+  const [pasalResults, setPasalResults] = useState<ComplianceResult[] | null>(initialPasalResults);
+  useEffect(() => { setSummary(initialSummary); }, [initialSummary]);
+  useEffect(() => { setPasalResults(initialPasalResults); }, [initialPasalResults]);
   const t = useStrings();
   const { user } = useAuth();
   const authorName = user?.username || 'Reviewer';
@@ -347,8 +351,13 @@ export default function DocumentEditor({
     };
   }, [splitPdfOpen, pdfPreviewUrl, isDocx]);
   const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [aiSelectedSeed, setAiSelectedSeed] = useState('');
   const [recheckResult, setRecheckResult] = useState<RecheckResult | null>(null);
+  const [rechecking, setRechecking] = useState(false);
+  const [recheckError, setRecheckError] = useState<string | null>(null);
+  const [kbStale, setKbStale] = useState(false);
+  const [kbStaleReason, setKbStaleReason] = useState<string | null>(null);
   const [missingClauses, setMissingClauses] = useState<MissingClauseGap[]>([]);
   const [contractType, setContractType] = useState<string>('GENERAL');
 
@@ -475,6 +484,8 @@ export default function DocumentEditor({
         if (Array.isArray(res.data?.missing_clauses)) {
           setMissingClauses(res.data.missing_clauses);
         }
+        setKbStale(Boolean(res.data?.kb_stale));
+        setKbStaleReason(res.data?.kb_stale_reason ?? null);
         if (!cancelled && contentHtml && plain.length >= 20 && !isGarbledDraft(plain)) {
           localStorage.setItem(localCacheKey, contentHtml);
           applyLoadedHtml(contentHtml, res.data.version || 1);
@@ -1196,43 +1207,28 @@ export default function DocumentEditor({
   );
 
   const handleRecheckCompliance = useCallback(async () => {
+    if (rechecking) return;
     const htmlSnapshot = paperRef.current?.innerHTML || currentHtml;
+    setRechecking(true);
+    setRecheckError(null);
     try {
       const res = await api.post(`/api/contracts/${reportId}/editor/recheck`, {
         content_html: htmlSnapshot,
       });
       if (res.data && typeof res.data.updated_score === 'number') {
         setRecheckResult(res.data);
-        return;
+        if (res.data.summary) setSummary(res.data.summary);
+        if (Array.isArray(res.data.pasalResults)) setPasalResults(res.data.pasalResults);
+        setKbStale(false);
+        setKbStaleReason(null);
       }
-    } catch {
-      /* Fallback to local compliance delta calculation */
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setRecheckError(detail || 'Failed to re-check compliance against the knowledge base.');
+    } finally {
+      setRechecking(false);
     }
-
-    const baseScore = summary?.skor_kepatuhan ?? 70;
-    const clauses = pasalResults || [];
-    const risky = clauses.filter((c) => c.status === 'BERESIKO' || c.status === 'FATAL');
-    const tmp = document.createElement('div');
-    tmp.innerHTML = htmlSnapshot;
-    tmp.querySelectorAll('del.ed-suggest-del').forEach((d) => d.remove());
-    const plain = tmp.textContent || '';
-
-    let resolvedRisks = 0;
-    for (const r of risky) {
-      const orig = (r.isi_pasal || '').trim();
-      if (orig && !plain.includes(orig)) {
-        resolvedRisks += 1;
-      }
-    }
-    const totalClauses = Math.max(clauses.length, 1);
-    const bonus = Math.round((resolvedRisks / totalClauses) * 100);
-    setRecheckResult({
-      previous_score: baseScore,
-      updated_score: Math.min(100, baseScore + bonus),
-      resolved_risks: resolvedRisks,
-      total_risks: risky.length,
-    });
-  }, [currentHtml, reportId, summary, pasalResults]);
+  }, [currentHtml, reportId, rechecking]);
 
   const handleExportDocx = useCallback(async () => {
     const htmlSnapshot = paperRef.current?.innerHTML || currentHtml;
@@ -2207,31 +2203,47 @@ export default function DocumentEditor({
             type="button"
             className="ed-icon-tool"
             onClick={() => void handleRecheckCompliance()}
-            data-tooltip={t.edRecheckBtn}
+            disabled={rechecking}
+            data-tooltip={rechecking ? 'Re-checking...' : t.edRecheckBtn}
             aria-label={t.edRecheckBtn}
           >
-            <ShieldCheck size={15} aria-hidden="true" />
+            <ShieldCheck size={15} className={rechecking ? 'ed-spin' : undefined} aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            className="ed-icon-tool"
-            onClick={() => void handleExportDocx()}
-            data-tooltip={t.edExportDocx}
-            aria-label={t.edExportDocx}
-          >
-            <Download size={15} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            className="ed-icon-tool"
-            data-tooltip={t.edReImportSource}
-            aria-label={t.edReImportSource}
-            onClick={() => setConfirmReImport(true)}
-          >
-            <RotateCcw size={15} aria-hidden="true" />
-          </button>
+          <div className="ed-more-wrap">
+            <button
+              type="button"
+              className={`ed-icon-tool${moreMenuOpen ? ' is-active' : ''}`}
+              aria-expanded={moreMenuOpen}
+              aria-label="More document actions"
+              data-tooltip="More actions"
+              onClick={() => setMoreMenuOpen((o) => !o)}
+            >
+              <MoreHorizontal size={15} aria-hidden="true" />
+            </button>
+            {moreMenuOpen && (
+              <div className="ed-more-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ed-more-item"
+                  onClick={() => { setMoreMenuOpen(false); void handleExportDocx(); }}
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>{t.edExportDocx}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ed-more-item"
+                  onClick={() => { setMoreMenuOpen(false); setConfirmReImport(true); }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>{t.edReImportSource}</span>
+                </button>
+              </div>
+            )}
+          </div>
           {confirmReImport && (
             <SimpleConfirmDialog
               title={t.edReImportSource}
@@ -2324,6 +2336,44 @@ export default function DocumentEditor({
         onToggleFind={() => setFindOpen((o) => !o)}
         onPrint={() => window.print()}
       />
+
+      {/* Knowledge-base / workspace reference staleness notice */}
+      {kbStale && !recheckResult && (
+        <div className="ed-recheck-banner" role="status">
+          <div className="ed-recheck-copy">
+            <ShieldCheck size={15} aria-hidden="true" />
+            <span>
+              {kbStaleReason === 'workspace_reference_updated' || kbStaleReason === 'workspace_reference_removed'
+                ? 'Workspace internal reference updated — re-check compliance to refresh results.'
+                : 'New regulation added to the knowledge base — re-check compliance to refresh results.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="ed-tool-btn"
+            disabled={rechecking}
+            onClick={() => void handleRecheckCompliance()}
+          >
+            {rechecking ? 'Checking...' : 'Re-check Now'}
+          </button>
+        </div>
+      )}
+
+      {recheckError && (
+        <div className="ed-recheck-banner" role="alert">
+          <div className="ed-recheck-copy">
+            <span>{recheckError}</span>
+          </div>
+          <button
+            type="button"
+            className="ed-tool-btn"
+            aria-label={t.edCommentCancel}
+            onClick={() => setRecheckError(null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Compliance Re-Check Score Delta Banner */}
       {recheckResult && (

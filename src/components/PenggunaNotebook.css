@@ -18,8 +18,32 @@
 /* ── three-column layout ── */
 .nb-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 360px;
+  grid-template-columns: 270px minmax(0, 1fr) 410px;
   align-items: start;
+}
+
+.nb-layout--preview-closed {
+  grid-template-columns: 270px minmax(0, 1fr);
+}
+
+.nb-preview-reopen {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
 }
 
 /* ── left: repository reference base ── */

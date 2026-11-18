@@ -1372,7 +1372,7 @@ h6 {
      with content up to the 200px cap. With border-box the floor is the
      TOTAL box, so one text line (1.5 × 0.95rem ≈ 23px) + 16px padding
      fits exactly inside 40px and the empty state never inflates. */
-  min-height: 40px;
+  min-height: 58px;
   max-height: 200px;
   /* While growing, the composer owns no scrollbar channel at all: the
      auto-resize already tracks content, and the former always-on

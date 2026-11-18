@@ -17,9 +17,11 @@ import {
   Scale,
   Sparkles,
   MinusCircle,
-  PlusCircle
+  PlusCircle,
+  Download
 } from 'lucide-react';
 import { useState, useMemo, useEffect } from 'react';
+import api from '../services/api';
 import { useDateFormatters } from '../format';
 import { getExpiryInfo } from '../expiry';
 import { useStrings, fill, statusLabel } from '../i18n';
@@ -125,6 +127,7 @@ export interface ComplianceSummary {
 }
 
 interface ComplianceResultsViewerProps {
+  reportId?: string;
   filename?: string;
   summary: ComplianceSummary | null;
   results: ComplianceResult[] | null;
@@ -168,6 +171,7 @@ const positionClass = (posisi?: string) => {
 };
 
 export default function ComplianceResultsViewer({
+  reportId,
   filename,
   summary,
   results,
@@ -182,6 +186,42 @@ export default function ComplianceResultsViewer({
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [verbatimTarget, setVerbatimTarget] = useState<{ reg: SupportingRegulation; citation?: string } | null>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExportPdf = async () => {
+    if (exportingPdf || !results) return;
+    setExportingPdf(true);
+    setExportError(null);
+    try {
+      const res = await api.post(
+        '/api/compliance-history/export-pdf',
+        {
+          report_id: reportId ?? null,
+          filename: filename || 'Contract_Analysis',
+          summary,
+          results,
+          locale,
+        },
+        { responseType: 'blob' },
+      );
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const baseName = (filename || 'Contract_Analysis').replace(/\.[^/.]+$/, '');
+      link.href = url;
+      link.download = `${baseName}_Audit_Report.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export analysis PDF:', err);
+      setExportError(isIndo ? 'Gagal mengekspor PDF analisis. Pastikan server backend berjalan.' : 'Failed to export analysis PDF. Please ensure the backend server is running.');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   const handleCopyRedline = (key: string, text: string) => {
     if (!text) return;
@@ -350,12 +390,24 @@ export default function ComplianceResultsViewer({
     <div className="results-section">
       <div className="results-header">
         <h3>{fill(t.crTitle, { filename: filename || t.crDocFallback })}</h3>
-        {headerActions && (
-          <div style={{ display: 'flex', gap: '12px' }}>
-            {headerActions}
-          </div>
-        )}
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="compliance-action-btn"
+            onClick={() => void handleExportPdf()}
+            disabled={exportingPdf}
+          >
+            <Download size={13} aria-hidden="true" />
+            <span>{exportingPdf ? (isIndo ? 'Mengekspor...' : 'Exporting...') : (isIndo ? 'Ekspor PDF' : 'Export PDF')}</span>
+          </button>
+          {headerActions}
+        </div>
       </div>
+      {exportError && (
+        <div role="alert" style={{ color: 'var(--danger-text, #b91c1c)', fontSize: '0.82rem', marginBottom: '10px' }}>
+          {exportError}
+        </div>
+      )}
 
       {/* ── Executive Summary Hero Card ── */}
       {summary && (

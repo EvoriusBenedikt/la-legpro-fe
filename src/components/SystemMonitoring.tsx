@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, memo } from 'react';
 import {
   AlertTriangle, CheckCircle, ShieldAlert, Cpu, Server, HardDrive, Database,
   BarChart2, UserCheck, Play, Save, FileText, Users, Clock, Search,
-  ChevronLeft, ChevronRight, ChevronDown, Settings, Pause, RefreshCw, X, Info, Wifi
+  ChevronLeft, ChevronRight, ChevronDown, Settings, Pause, RefreshCw, ShieldCheck, X, Info, Wifi
 } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { useAuth } from '../hooks/useAuth';

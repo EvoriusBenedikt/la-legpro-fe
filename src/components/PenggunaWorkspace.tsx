@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, FileEdit, FileText,
+  ArrowLeft, ArrowUpRight, Bot, ChartPie, CheckCircle2, ChevronRight, FileEdit, FileText,
   GitCompare, Pencil, Trash2,
 } from 'lucide-react';
 import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
@@ -26,8 +26,10 @@ import './PenggunaNotebook.css';
    content while the URL stays on /contracts/{docId}/workspace. /opinion
    itself remains its own page. Lazy so the heavy chat chunk is only
    fetched when the tool is actually pressed. */
-const LegalOpinion = lazy(() => import('./LegalOpinion'));
-const DocumentEditor = lazy(() => import('./editor/DocumentEditor'));
+const loadLegalOpinion = () => import('./LegalOpinion');
+const loadDocumentEditor = () => import('./editor/DocumentEditor');
+const LegalOpinion = lazy(loadLegalOpinion);
+const DocumentEditor = lazy(loadDocumentEditor);
 /* Draft comparison (2026-11-11): only loaded when the user presses the
    "compare drafts" action in the analysis header. */
 const DraftComparison = lazy(() => import('./DraftComparison'));
@@ -93,6 +95,17 @@ export default function PenggunaWorkspace() {
   /* In-place tool views: Chatbot and Editor swap the workspace main column
      on the SAME path without navigation. */
   const [activeTool, setActiveTool] = useState<WorkspaceTool>('preview');
+  const [railHovered, setRailHovered] = useState(false);
+
+  // Preload lazy Editor & Chatbot chunks in the background so switching tools feels instant.
+  useEffect(() => {
+    if (!detail) return;
+    const timer = window.setTimeout(() => {
+      void loadDocumentEditor();
+      void loadLegalOpinion();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [detail]);
   const { notify } = useContractUpload();
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -292,11 +305,25 @@ export default function PenggunaWorkspace() {
             </Link>
           </div>
         ) : (
-          <div className="nws-grid">
-            {/* ── left: document card + tools (STAYS MOUNTED while chat or
-                editor is open — the Chatbot / Analysis / Editor tools and the
-                notebook back link remain visible and usable). ── */}
-            <aside className="nws-side">
+          <div className={`nws-grid${isToolFullView ? ' nws-grid--rail-collapsed' : ''}`}>
+            {/* ── left: document card + tools (auto-collapses in Editor/Chat,
+                expands on left-edge hover). ── */}
+            <div
+              className={`nws-rail-wrap${isToolFullView ? ' is-collapsible' : ''}${railHovered ? ' is-open' : ''}`}
+              onMouseEnter={() => { if (isToolFullView) setRailHovered(true); }}
+              onMouseLeave={() => { if (isToolFullView) setRailHovered(false); }}
+            >
+              {isToolFullView && (
+                <button
+                  type="button"
+                  className="nws-rail-trigger"
+                  aria-label="Toggle workspace tools"
+                  onClick={() => setRailHovered((v) => !v)}
+                >
+                  <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              )}
+              <aside className="nws-side">
               {/* Back to the OWNING notebook (grouped notebooks: the
                   document lives in that notebook's list; the detail
                   response now carries notebook_id). */}
@@ -327,7 +354,8 @@ export default function PenggunaWorkspace() {
                 <button
                   className="nws-tool"
                   type="button"
-                  onClick={() => setActiveTool((m) => (m === 'chat' ? 'preview' : 'chat'))}
+                  onMouseEnter={() => { void loadLegalOpinion(); }}
+                  onClick={() => { setRailHovered(false); setActiveTool((m) => (m === 'chat' ? 'preview' : 'chat')); }}
                   /* Toggled ON = the chat view is open INSIDE this page;
                      pressing it again returns to the document. */
                   aria-pressed={activeTool === 'chat'}
@@ -342,7 +370,8 @@ export default function PenggunaWorkspace() {
                 <button
                   className="nws-tool"
                   type="button"
-                  onClick={() => setActiveTool((m) => (m === 'editor' ? 'preview' : 'editor'))}
+                  onMouseEnter={() => { void loadDocumentEditor(); }}
+                  onClick={() => { setRailHovered(false); setActiveTool((m) => (m === 'editor' ? 'preview' : 'editor')); }}
                   aria-pressed={activeTool === 'editor'}
                 >
                   <span className="nws-tool-icon" aria-hidden="true"><FileEdit size={17} /></span>
@@ -358,6 +387,7 @@ export default function PenggunaWorkspace() {
                 <span>{t.nbRefNote}</span>
               </div>
             </aside>
+            </div>
 
             {/* ── main: either the document (hero + PDF viewer + embedded
                 analysis), the in-place chat view, or the live document editor ── */}
@@ -489,6 +519,7 @@ export default function PenggunaWorkspace() {
                 {pasalResults && pasalResults.length > 0 ? (
                   <div className="nws-analysis-viewer">
                     <ComplianceResultsViewer
+                      reportId={reportId}
                       filename={detail.filename}
                       summary={summary}
                       results={pasalResults}
