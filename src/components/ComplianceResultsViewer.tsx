@@ -52,11 +52,29 @@ function formatStatutoryText(raw?: string): string {
 }
 
 // Shared interfaces
+export interface AmendmentLink {
+  relation_type: string;
+  canonical_key: string;
+  regulation_id?: number | null;
+  jenis?: string | null;
+  nomor?: string | null;
+  tahun?: number | null;
+  tentang?: string | null;
+  detail_url?: string | null;
+  note?: string | null;
+}
+
 export interface SupportingRegulation {
+  regulation_id?: number | null;
   jenis: string;
   nomor: string;
   sektor: string;
   teks: string;
+  legal_status?: string;
+  status_note?: string | null;
+  last_verified_at?: string | null;
+  detail_url?: string | null;
+  amended_by?: AmendmentLink[];
 }
 
 export interface ClauseBullet {

@@ -601,11 +601,15 @@ export default function EditorRibbon({
           value={activeFormat.zoom}
           onChange={(e) => onZoomChange(Number(e.target.value))}
         >
-          <option value={75}>75%</option>
-          <option value={90}>90%</option>
-          <option value={100}>100%</option>
-          <option value={115}>115%</option>
-          <option value={125}>125%</option>
+          {[50, 75, 90, 100, 115, 125, 150, 175, 200]
+            .concat([activeFormat.zoom])
+            .filter((v, i, arr) => arr.indexOf(v) === i)
+            .sort((a, b) => a - b)
+            .map((z) => (
+              <option key={z} value={z}>
+                {z}%
+              </option>
+            ))}
         </select>
       </div>
     </div>

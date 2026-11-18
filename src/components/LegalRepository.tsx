@@ -18,6 +18,7 @@ import { useDateFormatters } from '../format';
 import { useStrings, msg, fill, statusLabel, STRINGS, getLocale, LocalizedError, type Msg, type StringKey } from '../i18n';
 import { apiErrorMsg } from '../apiErrors';
 import { useScraperRun } from '../hooks/useScraperRun';
+import { ALL_CATEGORY_CODES } from './ScraperConfig';
 
 interface OJKDocument {
   id: string;
@@ -28,6 +29,8 @@ interface OJKDocument {
   status: string;
   filename?: string;
   klasifikasi?: string;
+  category_code?: string | null;
+  legal_status?: string | null;
   /** VLM classification verdict (2026-09-30, migration 005); null on rows
       that predate the confidence-gated classifier. */
   ai_confidence?: number | null;
@@ -233,6 +236,7 @@ export default function LegalRepository() {
   const [selectedJenis, setSelectedJenis] = useState<string[]>(() => initialList('jenis'));
   const [selectedStatus, setSelectedStatus] = useState<string[]>(() => initialList('status'));
   const [selectedSektor, setSelectedSektor] = useState<string[]>(() => initialList('instansi'));
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => searchParams.get('cat') || '');
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
   // Sort control + facet-panel progressive disclosure (critique remediation P1)
@@ -267,6 +271,7 @@ export default function LegalRepository() {
     setSelectedJenis([]);
     setSelectedStatus([]);
     setSelectedSektor([]);
+    setSelectedCategory('');
     setPage(1);
   };
   const [showShareModal, setShowShareModal] = useState<OJKDocument | null>(null);
@@ -862,8 +867,21 @@ export default function LegalRepository() {
     d.sektor === s
   ).length;
 
+  const categoryLabel = (code?: string | null): string => {
+    if (!code) return '';
+    const key = `repoCat_${code}` as StringKey;
+    return t[key] || code;
+  };
+
+  const countCategory = (code: string) => regulationDocs.filter(d =>
+    matchesSearch(d) &&
+    !isDup(d) &&
+    (d.category_code || 'CIVIL_CONTRACT') === code
+  ).length;
+
   const filteredDocs = activeDocuments.filter(d => {
     if (!matchesSearch(d)) return false;
+    if (activeTab === 'regulations' && selectedCategory && (d.category_code || 'CIVIL_CONTRACT') !== selectedCategory) return false;
     if (visibleKlasifikasi.length > 0 && !visibleKlasifikasi.includes(docKlas(d))) return false;
     if (selectedJenis.length > 0 && !selectedJenis.includes(d.jenis)) return false;
     if (selectedSektor.length > 0 && !selectedSektor.includes(d.sektor)) return false;
@@ -875,7 +893,7 @@ export default function LegalRepository() {
     return true;
   });
 
-  const activeFilterCount = visibleKlasifikasi.length + selectedJenis.length + selectedStatus.length + selectedSektor.length;
+  const activeFilterCount = visibleKlasifikasi.length + selectedJenis.length + selectedStatus.length + selectedSektor.length + (selectedCategory ? 1 : 0);
 
   // Sort applied after filtering, before pagination (critique remediation P1)
   const sortedDocs = useMemo(() => {
@@ -885,7 +903,7 @@ export default function LegalRepository() {
     else if (sortBy === 'instansi-asc') arr.sort((a, b) => fmtSektor(a.sektor).localeCompare(fmtSektor(b.sektor), 'id'));
     return arr;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredDocs.length, sortBy, documents, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, search, activeTab]);
+  }, [filteredDocs.length, sortBy, documents, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, selectedCategory, search, activeTab]);
 
   // Duplicates currently hidden by the default filter (for the empty-state hint)
   const hiddenDups = activeDocuments.filter(isDup).length;
@@ -929,7 +947,7 @@ export default function LegalRepository() {
   useEffect(() => {
     if (firstStateRender.current) { firstStateRender.current = false; return; }
     setPage(1);
-  }, [search, activeTab, rowsPerPage, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, sortBy]);
+  }, [search, activeTab, rowsPerPage, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, selectedCategory, sortBy]);
 
   // Mirror state into the query string (critique re-score P1). replace: no
   // history-entry spam; debounced so typing does not rewrite the URL per key.
@@ -938,6 +956,7 @@ export default function LegalRepository() {
       const p = new URLSearchParams();
       if (activeTab !== 'regulations') p.set('tab', activeTab);
       if (search) p.set('q', search);
+      if (selectedCategory) p.set('cat', selectedCategory);
       if (selectedKlasifikasi.length) p.set('klas', selectedKlasifikasi.join(','));
       if (selectedJenis.length) p.set('jenis', selectedJenis.join(','));
       if (selectedStatus.length) p.set('status', selectedStatus.join(','));
@@ -948,7 +967,7 @@ export default function LegalRepository() {
       if (p.toString() !== searchParams.toString()) setSearchParams(p, { replace: true });
     }, 400);
     return () => clearTimeout(t);
-  }, [activeTab, search, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, sortBy, rowsPerPage, page, searchParams, setSearchParams]);
+  }, [activeTab, search, selectedCategory, selectedKlasifikasi, selectedJenis, selectedStatus, selectedSektor, sortBy, rowsPerPage, page, searchParams, setSearchParams]);
 
   // Close filter dropdown on outside click / Escape
   useEffect(() => {
@@ -1321,6 +1340,36 @@ export default function LegalRepository() {
       </div>
 
       <div className="repository-content">
+        {/* 14-Category Filter Pills (Regulations Tab) */}
+        {activeTab === 'regulations' && !isLoading && (
+          <div className="repo-category-bar">
+            <button
+              type="button"
+              className={`repo-cat-pill ${selectedCategory === '' ? 'active' : ''}`}
+              onClick={() => setSelectedCategory('')}
+            >
+              <span>{t.repoCatAll}</span>
+              <span className="repo-cat-pill-count">{regulationDocs.filter(d => !isDup(d)).length}</span>
+            </button>
+            {ALL_CATEGORY_CODES.map(code => {
+              const count = countCategory(code);
+              const active = selectedCategory === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  className={`repo-cat-pill ${active ? 'active' : ''}`}
+                  onClick={() => setSelectedCategory(active ? '' : code)}
+                  style={!active && count === 0 ? { opacity: 0.55 } : undefined}
+                >
+                  <span>{categoryLabel(code)}</span>
+                  <span className="repo-cat-pill-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Result count + active filter chips + rows per page */}
         {(activeTab === 'regulations' || activeTab === 'internal' || activeTab === 'analyzed') && !isLoading && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', margin: '16px 0 4px' }}>
@@ -1340,6 +1389,11 @@ export default function LegalRepository() {
             </span>
             {(activeTab === 'regulations' || activeTab === 'internal') && (
               <>
+                {selectedCategory && activeTab === 'regulations' && (
+                  <button key={'cat-' + selectedCategory} onClick={() => setSelectedCategory('')} style={chipStyle} title={t.repoRemoveFilter}>
+                    {categoryLabel(selectedCategory)} <X size={12} />
+                  </button>
+                )}
                 {visibleKlasifikasi.map(v => (
                   <button key={'k-' + v} onClick={() => setSelectedKlasifikasi(toggleInList(selectedKlasifikasi, v))} style={chipStyle} title={t.repoRemoveFilter}>
                     {statusLabel(t, v)} <X size={12} />
@@ -1792,9 +1846,14 @@ export default function LegalRepository() {
                   {' · ID '}{doc.id}
                 </div>
                 <div className="doc-meta">
-                  <span>{t.drawerNomorPrefix}: {doc.nomor}</span>
+                  <span>{t.drawerNomorPrefix}: {citationInfo.get(doc.id)?.citation || doc.nomor}</span>
                   <span className="doc-sektor">{fmtSektor(doc.sektor)}</span>
                 </div>
+                {doc.category_code && activeTab === 'regulations' && (
+                  <div className="doc-category-tag" title={categoryLabel(doc.category_code)}>
+                    {categoryLabel(doc.category_code)}
+                  </div>
+                )}
                 <div className="doc-footer">
                   <File size={16} /> {t.repoStoredDb}
                 </div>

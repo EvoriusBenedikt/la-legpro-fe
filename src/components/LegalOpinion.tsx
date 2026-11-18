@@ -148,10 +148,10 @@ const BOT_IDLE_BEFORE_NAP_MS = 60_000;
 const BOT_NAP_MS = 30_000;
 
 /* Wait-state hardening (2026-10-08 critique remediation P1-2): the chat
-   request gets its own deadline slightly above the backend's 60s LLM
-   timeout, so a wedged round trip surfaces as a retryable error row
-   instead of an endless spinner. */
-const CHAT_TIMEOUT_MS = 90_000;
+   request gets its own deadline above the backend's agentic + chat LLM
+   timeouts (up to 300s each) and below nginx's 600s proxy_read_timeout, so a
+   wedged round trip still surfaces as a retryable error row. */
+const CHAT_TIMEOUT_MS = 540_000;
 
 /* Relevance chip thresholds (2026-10-08 critique remediation P2-4): raw
    cross-encoder logits (ms-marco-MiniLM-L-6-v2, observed ≈3.0–5.4 on this

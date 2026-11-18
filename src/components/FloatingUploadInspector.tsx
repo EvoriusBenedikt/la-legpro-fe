@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Loader2, 
   Ban, 
+  BookOpen,
   ChevronDown,
   ChevronLeft, 
   ChevronRight, 
@@ -23,10 +24,12 @@ export default function FloatingUploadInspector() {
   const { locale } = useDateFormatters();
   const t = useStrings();
 
-  const activeJobs = jobs.filter(j => j.type === 'contract' && (j.status === 'uploading' || j.status === 'idle'));
+  const activeJobs = jobs.filter(
+    j => (j.type === 'contract' || j.type === 'repository') && (j.status === 'uploading' || j.status === 'idle')
+  );
   // Priority: the job currently actively running (stage progressed beyond queue wait), or the first in line
   const currentJob = activeJobs.find(j => j.stage && j.stage !== 'Menunggu antrean...') || activeJobs[0] || null;
-  const queuedJobs = activeJobs.filter(j => j.id !== currentJob?.id);
+  const queuedJobs = activeJobs.filter(j => j.id !== currentJob?.id && j.type === currentJob?.type);
 
   // Track batch total across sequential queue processing
   const totalBatchRef = useRef(activeJobs.length);
@@ -84,7 +87,7 @@ export default function FloatingUploadInspector() {
   });
 
   // Track completed flash notification
-  const [completedNotice, setCompletedNotice] = useState<{ id: string; label: string; status: 'completed' | 'failed' } | null>(null);
+  const [completedNotice, setCompletedNotice] = useState<{ id: string; label: string; status: 'completed' | 'failed'; type: 'contract' | 'repository' } | null>(null);
   const prevActiveRef = useRef(activeJobs.length);
   const prevJobsRef = useRef(jobs);
 
@@ -101,10 +104,10 @@ export default function FloatingUploadInspector() {
     let timer: number | null = null;
     const prevJobs = prevJobsRef.current;
     jobs.forEach(curr => {
-      if (curr.type !== 'contract') return;
+      if (curr.type !== 'contract' && curr.type !== 'repository') return;
       const prev = prevJobs.find(p => p.id === curr.id);
       if (prev && (prev.status === 'uploading' || prev.status === 'idle') && (curr.status === 'completed' || curr.status === 'failed')) {
-        setCompletedNotice({ id: curr.id, label: curr.label, status: curr.status });
+        setCompletedNotice({ id: curr.id, label: curr.label, status: curr.status, type: curr.type });
         timer = window.setTimeout(() => {
           setCompletedNotice(null);
         }, 5000);
@@ -259,6 +262,7 @@ export default function FloatingUploadInspector() {
   // Only render when an active upload is running or a completion notice is lingering
   if (!currentJob && !completedNotice) return null;
 
+  const isReference = (currentJob?.type ?? completedNotice?.type) === 'repository';
   const pct = currentJob ? Math.max(5, Math.min(100, currentJob.progress ?? 12)) : 100;
 
   // ── Option A: Collapsed Tab stuck to wall with draggable magnetic snap ──
@@ -285,7 +289,7 @@ export default function FloatingUploadInspector() {
     return (
       <div
         ref={tabRef}
-        className={`floating-inspector-tab ${isAirborne ? 'is-dragging is-airborne' : ''} floating-inspector-tab--${activeDock}`}
+        className={`floating-inspector-tab ${isReference ? 'floating-inspector-tab--reference ' : ''}${isAirborne ? 'is-dragging is-airborne' : ''} floating-inspector-tab--${activeDock}`}
         style={tabStyle}
         onPointerDown={handleTabPointerDown}
         onPointerMove={handleTabPointerMove}
@@ -296,7 +300,7 @@ export default function FloatingUploadInspector() {
       >
         <GripVertical size={13} className="floating-tab-grip shrink-0" />
         {activeDock === 'left' && <ChevronRight size={14} className="floating-tab-arrow shrink-0" />}
-        <Loader2 size={13} className="animate-spin text-sky-400 shrink-0" />
+        <Loader2 size={13} className={`animate-spin shrink-0 ${isReference ? 'text-emerald-400' : 'text-sky-400'}`} />
         <span className="floating-tab-pct">{pct}%</span>
         {activeDock === 'right' && <ChevronLeft size={14} className="floating-tab-arrow shrink-0" />}
       </div>
@@ -306,7 +310,7 @@ export default function FloatingUploadInspector() {
   // ── Expanded Inspector Window ──
   return (
     <div
-      className={`floating-inspector-card ${isDragging ? 'is-dragging' : ''} floating-inspector--${dockSide}`}
+      className={`floating-inspector-card ${isReference ? 'floating-inspector-card--reference ' : ''}${isDragging ? 'is-dragging' : ''} floating-inspector--${dockSide}`}
       style={{
         transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
         width: `${CARD_WIDTH}px`,
@@ -323,7 +327,11 @@ export default function FloatingUploadInspector() {
         <div className="floating-inspector-drag-handle">
           <div className="floating-header-orb shrink-0" aria-hidden="true">
             {currentJob ? (
-              <LoadingOrb inline size={20} state="solving" />
+              isReference ? (
+                <BookOpen size={16} className="text-emerald-500" />
+              ) : (
+                <LoadingOrb inline size={20} state="solving" />
+              )
             ) : completedNotice?.status === 'completed' ? (
               <CheckCircle2 size={16} className="text-emerald-500" />
             ) : (
@@ -331,7 +339,10 @@ export default function FloatingUploadInspector() {
             )}
           </div>
           <span className="floating-inspector-title">
-            {locale.startsWith('id') ? 'Proses Analisis' : 'Analysis Pipeline'}
+            {isReference
+              ? (locale.startsWith('id') ? 'Basis Referensi' : 'Reference Base')
+              : (locale.startsWith('id') ? 'Proses Analisis' : 'Analysis Pipeline')}
+            {isReference && <span className="floating-ref-badge">REF</span>}
             {totalBatch > 1 && (
               <span className="floating-job-count">{currentStep}/{totalBatch}</span>
             )}
@@ -356,7 +367,11 @@ export default function FloatingUploadInspector() {
           <div className="floating-job-content">
             <div className="floating-job-top">
               <div className="floating-job-name-wrap">
-                <FileText size={14} className="text-sky-400 shrink-0" />
+                {isReference ? (
+                  <BookOpen size={14} className="text-emerald-400 shrink-0" />
+                ) : (
+                  <FileText size={14} className="text-sky-400 shrink-0" />
+                )}
                 <span className="floating-job-name" title={currentJob.label}>
                   {currentJob.label}
                 </span>
@@ -366,7 +381,9 @@ export default function FloatingUploadInspector() {
                 type="button"
                 className="floating-cancel-btn"
                 onClick={() => cancelJob(currentJob.id)}
-                title={locale.startsWith('id') ? 'Batalkan analisis' : 'Cancel analysis'}
+                title={isReference
+                  ? (locale.startsWith('id') ? 'Batalkan unggahan' : 'Cancel upload')
+                  : (locale.startsWith('id') ? 'Batalkan analisis' : 'Cancel analysis')}
               >
                 <Ban size={11} />
                 <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
@@ -376,7 +393,7 @@ export default function FloatingUploadInspector() {
             {/* Live Progress Bar */}
             <div className="floating-progress-track">
               <div
-                className="floating-progress-bar"
+                className={`floating-progress-bar${isReference ? ' floating-progress-bar--reference' : ''}`}
                 style={{ transform: `scaleX(${pct / 100})` }}
               />
             </div>
@@ -483,7 +500,9 @@ export default function FloatingUploadInspector() {
             )}
             <span className="floating-complete-text">
               {completedNotice.status === 'completed'
-                ? (locale.startsWith('id') ? `Analisis selesai: ${completedNotice.label}` : `Analysis complete: ${completedNotice.label}`)
+                ? (completedNotice.type === 'repository'
+                    ? (locale.startsWith('id') ? `Referensi ditambahkan: ${completedNotice.label}` : `Reference added: ${completedNotice.label}`)
+                    : (locale.startsWith('id') ? `Analisis selesai: ${completedNotice.label}` : `Analysis complete: ${completedNotice.label}`))
                 : (locale.startsWith('id') ? `Gagal / dibatalkan: ${completedNotice.label}` : `Failed / cancelled: ${completedNotice.label}`)}
             </span>
             <button

@@ -48,6 +48,8 @@ export interface ContractUploadContextType {
   startUpload: (file: File, useOCR: boolean, notebookId?: string, party?: PartyChoice) => void;
   /** Queue multiple files as background analyze → save-to-history jobs */
   startBatchUpload: (files: File[], useOCR: boolean, notebookId?: string, party?: PartyChoice) => void;
+  /** Queue multiple files as background internal reference-base uploads (/api/upload-internal) */
+  startReferenceUpload: (files: File[], reportId: string, onSuccess?: () => void, replace?: boolean) => void;
   /** Re-run a failed job whose File is still held in memory (same session).
       Jobs restored from storage have no file left — the provider says so
       via toast instead of failing silently. */

@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import { FileText, Plus, Trash2, Upload, UploadCloud, X } from 'lucide-react';
+import { AlertTriangle, FileText, Plus, Trash2, Upload, UploadCloud, X } from 'lucide-react';
+import { useContractUpload } from '../hooks/useContractUpload';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useStrings, fill, msg, type Msg } from '../i18n';
 import api from '../services/api';
-import { apiErrorMsg } from '../apiErrors';
 
 interface InternalRefUploadModalProps {
   /** Close the modal (close button, overlay click, Escape) */
@@ -29,16 +29,17 @@ function formatFileSize(bytes: number): string {
    PDFs directly to /api/upload-internal with report_id so they land in this
    workspace's reference base. */
 export default function InternalRefUploadModal({ onClose, reportId, onUploaded }: InternalRefUploadModalProps) {
+  const { startReferenceUpload } = useContractUpload();
   const t = useStrings();
   const [files, setFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [progressText, setProgressText] = useState<string | null>(null);
   const [err, setErr] = useState<Msg | null>(null);
+  const [checkingDups, setCheckingDups] = useState(false);
+  const [duplicateNames, setDuplicateNames] = useState<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useDialogA11y(true, busy ? () => undefined : onClose, dialogRef);
+  useDialogA11y(true, onClose, dialogRef);
 
   const acceptFiles = (candidates: FileList | File[]) => {
     const list = Array.from(candidates);
@@ -108,44 +109,48 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
   };
 
   const handleSubmit = async () => {
-    if (!files.length || busy) return;
-    setBusy(true);
+    if (!files.length || checkingDups) return;
+    setCheckingDups(true);
     setErr(null);
-
-    let successCount = 0;
     try {
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
-        setProgressText(`${i + 1}/${files.length}: ${f.name}`);
-        const form = new FormData();
-        form.append('file', f);
-        form.append('report_id', reportId);
-        await api.post('/api/upload-internal', form);
-        successCount++;
+      const res = await api.post<{ duplicates: Array<{ upload_id: string; filename: string }> }>(
+        '/api/upload-internal/check-duplicates',
+        { filenames: files.map((f) => f.name), report_id: reportId },
+      );
+      const dupNames = (res.data?.duplicates ?? []).map((d) => d.filename);
+      if (dupNames.length > 0) {
+        setDuplicateNames(dupNames);
+        setCheckingDups(false);
+        return;
       }
-      onUploaded();
-      onClose();
-    } catch (e) {
-      if (successCount > 0) {
-        onUploaded();
-      }
-      setErr(apiErrorMsg(e, 'nbRefUploadError'));
-    } finally {
-      setBusy(false);
-      setProgressText(null);
+    } catch {
+      // If duplicate check fails, proceed normally
     }
+    setCheckingDups(false);
+    startReferenceUpload(files, reportId, onUploaded, false);
+    onClose();
   };
 
-  const submitLabel = busy
-    ? (progressText || t.nbRefUploadBusy)
-    : files.length > 1
-      ? `${t.nbRefUploadCta} (${files.length})`
-      : t.nbRefUploadCta;
+  const handleResolveDuplicates = (mode: 'replace' | 'skip') => {
+    const dupSet = new Set(duplicateNames.map((n) => n.toLowerCase()));
+    const targetFiles = mode === 'skip'
+      ? files.filter((f) => !dupSet.has(f.name.toLowerCase()))
+      : files;
+    setDuplicateNames([]);
+    if (targetFiles.length > 0) {
+      startReferenceUpload(targetFiles, reportId, onUploaded, mode === 'replace');
+    }
+    onClose();
+  };
+
+  const submitLabel = files.length > 1
+    ? `${t.nbRefUploadCta} (${files.length})`
+    : t.nbRefUploadCta;
 
   return (
     <div
       className="upload-modal-overlay"
-      onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
         className="upload-modal"
@@ -157,7 +162,7 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
       >
         <div className="upload-modal-header">
           <h3 id="internal-ref-upload-modal-title">{t.nbRefUploadTitle}</h3>
-          <button className="upload-modal-close" onClick={onClose} aria-label={t.cuClose} disabled={busy}>
+          <button className="upload-modal-close" onClick={onClose} aria-label={t.cuClose}>
             <X size={18} />
           </button>
         </div>
@@ -169,7 +174,6 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
           onChange={handleFileChange}
           accept=".pdf,.docx,.pptx"
           multiple
-          disabled={busy}
           style={{ display: 'none' }}
         />
 
@@ -181,7 +185,6 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
             onDrop={handleDrop}
-            disabled={busy}
           >
             <UploadCloud size={40} className="upload-icon-main" />
             <span className="upload-box-title">{t.nbRefUploadBoxTitle}</span>
@@ -196,7 +199,7 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
           >
             <div className="upload-batch-header">
               <span>{fill(t.cuBatchSelected, { n: files.length })}</span>
-              <button type="button" className="upload-batch-clear-btn" onClick={clearFiles} disabled={busy}>
+              <button type="button" className="upload-batch-clear-btn" onClick={clearFiles}>
                 {t.cuBatchClearAll}
               </button>
             </div>
@@ -213,7 +216,6 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
                     type="button"
                     className="upload-batch-item-remove"
                     onClick={() => removeFile(idx)}
-                    disabled={busy}
                     title={t.cuClearFile}
                     aria-label={`${t.cuClearFile} ${f.name}`}
                   >
@@ -227,7 +229,6 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
               type="button"
               className="upload-batch-add-more"
               onClick={() => fileInputRef.current?.click()}
-              disabled={busy}
             >
               <Plus size={14} aria-hidden="true" /> {t.cuBatchAddMore}
             </button>
@@ -236,13 +237,34 @@ export default function InternalRefUploadModal({ onClose, reportId, onUploaded }
 
         {err && <p className="upload-file-error" role="alert">{msg(t, err)}</p>}
 
-        <div className="upload-modal-actions">
-          <button className="btn-modal-secondary" onClick={onClose} disabled={busy}>{t.cuCancel}</button>
-          <button className="upload-btn" onClick={handleSubmit} disabled={files.length === 0 || busy}>
-            <Upload size={18} />
-            {submitLabel}
-          </button>
-        </div>
+        {duplicateNames.length > 0 ? (
+          <div className="upload-dup-prompt" role="alert" style={{ marginTop: 12, padding: 12, borderRadius: 10, border: '1px solid rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.08)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: '0.85rem', marginBottom: 4 }}>
+              <AlertTriangle size={16} style={{ color: '#d97706', flexShrink: 0 }} />
+              <span>{fill(t.nbRefDupTitle, { count: duplicateNames.length })}</span>
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 8px' }}>{t.nbRefDupDesc}</p>
+            <ul style={{ margin: '0 0 10px', paddingLeft: 18, fontSize: '0.76rem' }}>
+              {duplicateNames.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn-modal-secondary" onClick={() => handleResolveDuplicates('skip')}>
+                {t.nbRefDupSkip}
+              </button>
+              <button type="button" className="upload-btn" onClick={() => handleResolveDuplicates('replace')}>
+                {t.nbRefDupReplace}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="upload-modal-actions">
+            <button className="btn-modal-secondary" onClick={onClose}>{t.cuCancel}</button>
+            <button className="upload-btn" onClick={() => void handleSubmit()} disabled={files.length === 0 || checkingDups}>
+              <Upload size={18} />
+              {checkingDups ? t.appLoading : submitLabel}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

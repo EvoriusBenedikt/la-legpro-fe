@@ -13,6 +13,7 @@ import DocxViewer from './DocxViewer';
 import ContractUploadModal from './ContractUploadModal';
 import InternalRefUploadModal from './InternalRefUploadModal';
 import { type ComplianceSummary, type ComplianceResult } from './ComplianceResultsViewer';
+import MissingClausesPanel, { type MissingClauseGap } from './MissingClausesPanel';
 import { useContractUpload } from '../hooks/useContractUpload';
 import { useDocumentNotifications, type DocNotificationState } from '../hooks/useDocumentNotifications';
 import { useStrings, fill, formatAgo, msg, LocalizedError, type Msg } from '../i18n';
@@ -50,7 +51,12 @@ interface NotebookDetail {
   notebook_id?: string | null;
   created_at: string;
   review_status?: ReviewStatus;
-  results: { summary?: ComplianceSummary | null; results?: ComplianceResult[] | null } | null;
+  results: {
+    summary?: ComplianceSummary | null;
+    results?: ComplianceResult[] | null;
+    detected_contract_type?: string;
+    missing_clauses?: MissingClauseGap[];
+  } | null;
 }
 
 /* One uploaded document in this notebook's list (GET .../documents). */
@@ -371,6 +377,7 @@ export default function PenggunaNotebook() {
   // modal (POSTs to /api/upload-internal with this workspace), distinct from the
   // MIDDLE "Analyze another document" contract flow.
   const [refUploadOpen, setRefUploadOpen] = useState(false);
+  const [deletingRef, setDeletingRef] = useState<string | null>(null);
   /* FEAT phase-2b: real source preview. The backend stores the uploaded
      file (uploaded right after the report is saved); PDFs render in an
      iframe from a blob URL — anything else (or missing storage) keeps the
@@ -595,6 +602,26 @@ export default function PenggunaNotebook() {
       .filter((row) => !normalized ||
         `${row.judul} ${row.nomor ?? ''} ${row.jenis ?? ''}`.toLowerCase().includes(normalized));
   }, [internalRepo, pickedCats, repoQuery]);
+
+  const handleDeleteRef = async (row: RepoRow) => {
+    const uploadId = row.source_ref.replace(/^internal:/, '');
+    if (!uploadId || deletingRef) return;
+    setDeletingRef(row.source_ref);
+    try {
+      await api.delete(`/api/upload-internal/${encodeURIComponent(uploadId)}`);
+      setRepo((prev) => prev.filter((item) => item.source_ref !== row.source_ref));
+      setCheckedRefs((prev) => {
+        if (!prev.has(row.source_ref)) return prev;
+        const next = new Set(prev);
+        next.delete(row.source_ref);
+        return next;
+      });
+    } catch (e) {
+      notify('error', apiErrorMsg(e, 'errSystem'));
+    } finally {
+      setDeletingRef(null);
+    }
+  };
 
   /* Middle-column list filter across every uploaded document of the
      notebook. */
@@ -845,6 +872,20 @@ export default function PenggunaNotebook() {
                           </span>
                           <small>{row.jenis} · {row.nomor}</small>
                         </span>
+                        <button
+                          type="button"
+                          className="nb-repo-delete"
+                          disabled={deletingRef === row.source_ref}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void handleDeleteRef(row);
+                          }}
+                          aria-label={`${t.cuClearFile} ${row.judul}`}
+                          title={t.cuClearFile}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                        </button>
                       </label>
                     ))}
                   </div>
@@ -1102,6 +1143,31 @@ export default function PenggunaNotebook() {
                 <CheckCircle2 size={14} aria-hidden="true" />
                 {srcPreview.state === 'ready' ? t.nbCaptionFile : t.nbPreviewCaption}
               </div>
+              {detail && (Array.isArray(detail.results?.missing_clauses) && detail.results.missing_clauses.length > 0) && (
+                <div style={{ marginTop: 12 }}>
+                  <MissingClausesPanel
+                    reportId={detail.id}
+                    contractType={detail.results?.detected_contract_type || 'GENERAL'}
+                    gaps={detail.results.missing_clauses}
+                    canEditDocument={false}
+                    defaultCollapsed={false}
+                    onGapsChange={(nextGaps, nextType) => {
+                      setDetail((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              results: {
+                                ...prev.results,
+                                missing_clauses: nextGaps,
+                                ...(nextType ? { detected_contract_type: nextType } : {}),
+                              },
+                            }
+                          : prev
+                      );
+                    }}
+                  />
+                </div>
+              )}
             </aside>
           </div>
         )}

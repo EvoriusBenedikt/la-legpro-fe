@@ -35,6 +35,7 @@ import {
 } from './recommendationMatcher';
 import DocxViewer from '../DocxViewer';
 import SimpleConfirmDialog from '../SimpleConfirmDialog';
+import MissingClausesPanel, { type MissingClauseGap } from '../MissingClausesPanel';
 import './DocumentEditor.css';
 
 export type ReviewTab = 'recommendations' | 'changes';
@@ -348,6 +349,8 @@ export default function DocumentEditor({
   const [aiAssistOpen, setAiAssistOpen] = useState(false);
   const [aiSelectedSeed, setAiSelectedSeed] = useState('');
   const [recheckResult, setRecheckResult] = useState<RecheckResult | null>(null);
+  const [missingClauses, setMissingClauses] = useState<MissingClauseGap[]>([]);
+  const [contractType, setContractType] = useState<string>('GENERAL');
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const saveStatusRef = useRef<SaveStatus>('saved');
@@ -465,6 +468,12 @@ export default function DocumentEditor({
         if (res.data?.governing_language) setGoverningLang(res.data.governing_language);
         if (Array.isArray(res.data?.translation_discrepancies)) {
           setDiscrepancies(res.data.translation_discrepancies);
+        }
+        if (res.data?.detected_contract_type) {
+          setContractType(String(res.data.detected_contract_type));
+        }
+        if (Array.isArray(res.data?.missing_clauses)) {
+          setMissingClauses(res.data.missing_clauses);
         }
         if (!cancelled && contentHtml && plain.length >= 20 && !isGarbledDraft(plain)) {
           localStorage.setItem(localCacheKey, contentHtml);
@@ -1474,6 +1483,87 @@ export default function DocumentEditor({
     [pendingComment]
   );
 
+  const handleInsertMissingClause = useCallback(
+    (_gap: MissingClauseGap, draftId: string, draftEn?: string | null) => {
+      const paper = paperRef.current;
+      if (!paper) return;
+      const changeId = `chg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const authorAttr = authorName || 'Pengguna';
+
+      const makeInsBlock = (text: string): HTMLElement => {
+        const p = document.createElement('p');
+        const ins = document.createElement('ins');
+        ins.className = 'ed-suggest-ins';
+        ins.setAttribute('data-change-id', changeId);
+        ins.setAttribute('data-author', authorAttr);
+        ins.setAttribute('data-color-index', String(myColorIndex));
+        ins.textContent = text;
+        p.appendChild(ins);
+        return p;
+      };
+
+      const bilingualTable = paper.querySelector<HTMLTableElement>('table.bilingual-contract-table');
+      if (isBilingual && draftEn && bilingualTable) {
+        const tbody = bilingualTable.querySelector('tbody') || bilingualTable;
+        const tr = document.createElement('tr');
+        const tdLeft = document.createElement('td');
+        const tdRight = document.createElement('td');
+        tdLeft.appendChild(makeInsBlock(draftId));
+        tdRight.appendChild(makeInsBlock(draftEn));
+        tr.appendChild(tdLeft);
+        tr.appendChild(tdRight);
+        tbody.appendChild(tr);
+        tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        const block = makeInsBlock(draftId);
+        // Try to insert before Ketentuan Penutup if present, else append
+        const anchorCandidate = Array.from(paper.querySelectorAll('p, h2, h3, h4')).find((el) =>
+          /ketentuan\s+penutup|penutup|closing\s+provisions/i.test(el.textContent || '')
+        );
+        if (anchorCandidate && anchorCandidate.parentNode) {
+          anchorCandidate.parentNode.insertBefore(block, anchorCandidate);
+        } else {
+          paper.appendChild(block);
+        }
+        block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      syncFromDom();
+    },
+    [authorName, isBilingual, myColorIndex, syncFromDom]
+  );
+
+  const handleDiscussMissingClause = useCallback(
+    async (gap: MissingClauseGap) => {
+      const newId = `cmt-gap-${Date.now()}`;
+      const title = gap.clause_title;
+      const body = `[Missing Clause: ${title}] ${gap.why_dangerous} — ${gap.advisory_guidance}`;
+      const selectedText = gap.suggested_insertion_anchor || title;
+      const newComment: DocumentComment = {
+        id: newId,
+        report_id: reportId,
+        author_name: authorName || 'Pengguna',
+        comment_text: body,
+        selected_text: selectedText,
+        resolved: false,
+        created_at: new Date().toISOString(),
+        replies: [],
+      };
+      const nextList = [...comments, newComment];
+      setComments(nextList);
+      saveCommentsLocal(nextList);
+      try {
+        await api.post(`/api/contracts/${reportId}/editor/comments`, {
+          comment_id: newId,
+          selected_text: selectedText,
+          body,
+        });
+      } catch {
+        // Optimistic local save already applied
+      }
+    },
+    [authorName, comments, myColorIndex, reportId, saveCommentsLocal]
+  );
+
   /* Clicking a recommendation, tracked change or comment highlight directly on the paper selects its card in the rail */
   const handlePaperClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!paperRef.current) return;
@@ -1641,8 +1731,32 @@ export default function DocumentEditor({
   }, []);
 
   const handleZoomChange = useCallback((zoom: number) => {
-    setActiveFormat((prev) => ({ ...prev, zoom }));
+    const clamped = Math.max(50, Math.min(200, Math.round(zoom)));
+    setActiveFormat((prev) => ({ ...prev, zoom: clamped }));
   }, []);
+
+  const stepDocumentZoom = useCallback((delta: number) => {
+    setActiveFormat((prev) => {
+      const next = Math.max(50, Math.min(200, Math.round(prev.zoom + delta)));
+      return next === prev.zoom ? prev : { ...prev, zoom: next };
+    });
+  }, []);
+
+  /* Zoom gesture (Ctrl/Cmd + Wheel or touchpad pinch) over the document canvas
+     zooms only the document; anywhere else on the app, browser zoom applies. */
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      const magnitude = Math.abs(e.deltaY) < 20 ? 2 : 10;
+      stepDocumentZoom(e.deltaY < 0 ? magnitude : -magnitude);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [stepDocumentZoom]);
 
   const handleInsertTable = useCallback(() => {
     if (isReadOnly || !paperRef.current) return;
@@ -2284,8 +2398,14 @@ export default function DocumentEditor({
           className="ed-canvas-scroll"
           onClick={handleCanvasClick}
         >
-          <div className="ed-canvas-layout">
-            <div className="ed-paper-container">
+          <div
+            className="ed-canvas-layout"
+            style={activeFormat.zoom > 100 ? { width: 'max-content', minWidth: '100%' } : undefined}
+          >
+            <div
+              className="ed-paper-container"
+              style={activeFormat.zoom !== 100 ? { maxWidth: 'none', width: 'auto', flex: '0 0 auto' } : undefined}
+            >
               {isLoadingDraft && !history.length && (
                 <div
                   className="ed-paper-loading"
@@ -2331,6 +2451,7 @@ export default function DocumentEditor({
                 onContextMenu={handlePaperContextMenu}
                 style={{
                   display: isLoadingDraft && !history.length ? 'none' : 'block',
+                  width: activeFormat.zoom !== 100 ? '794px' : undefined,
                   zoom: activeFormat.zoom !== 100 ? `${activeFormat.zoom}%` : undefined,
                   fontFamily: activeFormat.fontFamily,
                   lineHeight: activeFormat.lineSpacing,
@@ -2396,7 +2517,23 @@ export default function DocumentEditor({
 
           <div className="ed-rail-body" role="tabpanel">
             {activeTab === 'recommendations' ? (
-              <EditorRecommendationsRail
+              <>
+                {(missingClauses.length > 0 || contractType !== 'GENERAL') && (
+                  <MissingClausesPanel
+                    reportId={reportId}
+                    contractType={contractType}
+                    gaps={missingClauses}
+                    isBilingual={isBilingual}
+                    canEditDocument={!isReadOnly}
+                    onGapsChange={(nextGaps, nextType) => {
+                      setMissingClauses(nextGaps);
+                      if (nextType) setContractType(nextType);
+                    }}
+                    onInsertClause={handleInsertMissingClause}
+                    onDiscussGap={handleDiscussMissingClause}
+                  />
+                )}
+                <EditorRecommendationsRail
                 recommendations={recommendations}
                 activeRecId={activeRecId}
                 generatingRecId={generatingRecId}
@@ -2408,6 +2545,7 @@ export default function DocumentEditor({
                 onDismiss={handleDismissRecommendation}
                 onApplyAll={handleApplyAllRecommendations}
               />
+              </>
             ) : (
               <EditorVersionRail
                 reportId={reportId}
@@ -2436,9 +2574,9 @@ export default function DocumentEditor({
       {/* Footer Status Bar (Word Count, Character Count, Author Indicator & Zoom) */}
       <footer className="ed-statusbar">
         <div className="ed-statusbar-left">
-          <span>{fill(t.edWordsCount, { n: wordCount })}</span>
+          <span>{fill(t.edWordsCount, { count: wordCount })}</span>
           <span className="ed-statusbar-dot" aria-hidden="true">·</span>
-          <span>{fill(t.edCharsCount, { n: charCount })}</span>
+          <span>{fill(t.edCharsCount, { count: charCount })}</span>
         </div>
         <div className="ed-statusbar-right">
           <span
@@ -2452,7 +2590,36 @@ export default function DocumentEditor({
             <span>{authorName}</span>
           </span>
           <span className="ed-statusbar-dot" aria-hidden="true">·</span>
-          <span>{activeFormat.zoom}%</span>
+          <div className="ed-statusbar-zoom" aria-label={t.edZoomLabel}>
+            <button
+              type="button"
+              className="ed-statusbar-zoom-btn"
+              onClick={() => stepDocumentZoom(-10)}
+              disabled={activeFormat.zoom <= 50}
+              aria-label="Zoom out document"
+              title="Zoom out document"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="ed-statusbar-zoom-val"
+              onClick={() => handleZoomChange(100)}
+              title="Reset document zoom to 100%"
+            >
+              {activeFormat.zoom}%
+            </button>
+            <button
+              type="button"
+              className="ed-statusbar-zoom-btn"
+              onClick={() => stepDocumentZoom(10)}
+              disabled={activeFormat.zoom >= 200}
+              aria-label="Zoom in document"
+              title="Zoom in document"
+            >
+              +
+            </button>
+          </div>
         </div>
       </footer>
 

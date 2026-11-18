@@ -106,6 +106,31 @@ interface ErrorRateData {
   last_error_time?: string | null;
 }
 
+interface FreshnessTransition {
+  id: string;
+  regulation_id: number;
+  previous_status: string;
+  new_status: string;
+  trigger_source: string;
+  related_canonical_key?: string | null;
+  note?: string | null;
+  detected_at: string;
+  jenis?: string | null;
+  nomor?: string | null;
+  tahun?: number | null;
+  tentang?: string | null;
+}
+
+interface FreshnessSummaryData {
+  coverage: {
+    total_active: number;
+    verified_under_7d: number;
+    verified_7_to_30d: number;
+    portal_unreachable: number;
+  };
+  recent_transitions: FreshnessTransition[];
+}
+
 const ALERT_THRESHOLDS = {
   cpu: { warn: 70, critical: 90 },
   memory: { warn: 75, critical: 90 },
@@ -312,6 +337,7 @@ export default function SystemMonitoring() {
   const [userStats, setUserStats] = useStableState<UserStatData[]>([]);
   const [llmMetrics, setLlmMetrics] = useStableState<LlmMetricsData>({ aggregate: {}, recent: [] });
   const [kgHistory, setKgHistory] = useStableState<KgRebuildData[]>([]);
+  const [freshnessSummary, setFreshnessSummary] = useStableState<FreshnessSummaryData | null>(null);
 
   /* Load & visibility state */
   const [loading, setLoading] = useState(true);
@@ -485,16 +511,18 @@ export default function SystemMonitoring() {
   const fetchAnalytics = useCallback(async () => {
     if (!token) return;
     try {
-      const [userStatsRes, llmRes, kgRes] = await Promise.all([
+      const [userStatsRes, llmRes, kgRes, freshnessRes] = await Promise.all([
         getOrSkipHttpError('/api/engineer/user-stats'),
         getOrSkipHttpError('/api/engineer/llm-metrics'),
         getOrSkipHttpError('/api/engineer/kg-history'),
+        getOrSkipHttpError('/api/regulations/freshness-summary'),
       ]);
       if (userStatsRes) setUserStats(userStatsRes.data.stats);
       if (llmRes) setLlmMetrics(llmRes.data);
       if (kgRes) setKgHistory(kgRes.data.history);
+      if (freshnessRes) setFreshnessSummary(freshnessRes.data);
     } catch { /* auxiliary section — its empty states carry the failure signal */ }
-  }, [token, setUserStats, setLlmMetrics, setKgHistory]);
+  }, [token, setUserStats, setLlmMetrics, setKgHistory, setFreshnessSummary]);
 
   const fetchAuditLogs = useCallback(async () => {
     if (!token) return;
@@ -1280,6 +1308,54 @@ export default function SystemMonitoring() {
                           </tr>
                         );
                       })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            <div className="monitoring-module" style={{ gridColumn: '1 / -1' }}>
+              <div className="module-header">
+                <h3><ShieldCheck size={16} aria-hidden="true" /> {t.monFreshnessTitle}</h3>
+                {freshnessSummary && (
+                  <span className="status-pill neutral">
+                    {freshnessSummary.coverage.verified_under_7d}/{freshnessSummary.coverage.total_active} {t.monFreshnessUnder7d}
+                  </span>
+                )}
+              </div>
+              <div className="module-content" tabIndex={0}>
+                {freshnessSummary && (
+                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '10px', fontSize: '0.82rem' }}>
+                    <span className="status-pill success">{t.monFreshnessUnder7d}: {freshnessSummary.coverage.verified_under_7d}</span>
+                    <span className="status-pill neutral">{t.monFreshness7to30d}: {freshnessSummary.coverage.verified_7_to_30d}</span>
+                    <span className="status-pill danger">{t.monFreshnessUnreachable}: {freshnessSummary.coverage.portal_unreachable}</span>
+                  </div>
+                )}
+                {!freshnessSummary || freshnessSummary.recent_transitions.length === 0 ? (
+                  <div className="empty-state"><Database size={24} aria-hidden="true" /><span>{t.monFreshnessEmpty}</span></div>
+                ) : (
+                  <table className="monitoring-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t.monColStart}</th>
+                        <th scope="col">Regulasi</th>
+                        <th scope="col">{t.monColStatus}</th>
+                        <th scope="col">Sumber</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {freshnessSummary.recent_transitions.map((tr) => (
+                        <tr key={tr.id}>
+                          <td><span className="time-cell"><Clock size={12} aria-hidden="true" /> {formatDateTime(tr.detected_at)}</span></td>
+                          <td>{tr.jenis} {tr.nomor}{tr.tahun ? `/${tr.tahun}` : ''}</td>
+                          <td>
+                            <span className="status-pill neutral">{tr.previous_status}</span>
+                            {' → '}
+                            <span className={`status-pill ${tr.new_status === 'dicabut' ? 'danger' : 'warn'}`}>{tr.new_status}</span>
+                          </td>
+                          <td>{tr.trigger_source}</td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 )}

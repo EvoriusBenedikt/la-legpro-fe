@@ -364,6 +364,39 @@
   white-space: nowrap;
 }
 
+.nb-repo-delete {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.nb-repo-item:hover .nb-repo-delete,
+.nb-repo-delete:focus-visible {
+  opacity: 1;
+}
+
+.nb-repo-delete:hover:not(:disabled) {
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+.nb-repo-delete:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .nb-note {
   display: flex;
   gap: 9px;

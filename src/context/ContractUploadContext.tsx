@@ -34,6 +34,8 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const queueRef = useRef<Array<{ id: string; filename: string; file: File; useOCR: boolean; notebookId?: string; party?: PartyChoice }>>([]);
   const activeCountRef = useRef(0);
   const MAX_CONCURRENT = 1;
+  const refQueueRef = useRef<Array<{ id: string; filename: string; file: File; reportId: string; onSuccess?: () => void; replace?: boolean }>>([]);
+  const refActiveRef = useRef(0);
 
   useEffect(() => {
     persistJobs(jobs);
@@ -188,6 +190,8 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           results: {
             summary,
             results,
+            ...(data.detected_contract_type ? { detected_contract_type: data.detected_contract_type } : {}),
+            ...(Array.isArray(data.missing_clauses) ? { missing_clauses: data.missing_clauses } : {}),
             ...(data.layout_mode ? { layout_mode: data.layout_mode } : {}),
             ...(data.column_order ? { column_order: data.column_order } : {}),
             ...(data.governing_language ? { governing_language: data.governing_language } : {}),
@@ -302,8 +306,93 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setJobs(prev => prev.filter(j => j.status === 'processing'));
   };
 
+  const processNextReferenceInQueue = () => {
+    if (refActiveRef.current >= MAX_CONCURRENT || refQueueRef.current.length === 0) {
+      return;
+    }
+    const next = refQueueRef.current.shift();
+    if (!next) return;
+
+    refActiveRef.current++;
+    (async () => {
+      const { id, file, reportId, onSuccess, replace } = next;
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+      let progressTimer: number | null = null;
+      let currentProgress = 10;
+
+      try {
+        registerCancelHandler?.(id, () => {
+          controller.abort();
+          refQueueRef.current = refQueueRef.current.filter(item => item.id !== id);
+        });
+
+        updateProgress(id, 10, 'Mengunggah dokumen referensi...');
+
+        const form = new FormData();
+        form.append('file', file);
+        form.append('report_id', reportId);
+        if (replace) form.append('replace', 'true');
+
+        await api.post('/api/upload-internal', form, {
+          timeout: 300_000,
+          signal: controller.signal,
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total) {
+              const uploadPct = Math.min(65, Math.max(10, Math.round((progressEvent.loaded * 65) / progressEvent.total)));
+              if (uploadPct > currentProgress) {
+                currentProgress = uploadPct;
+                updateProgress(id, currentProgress, 'Mengunggah dokumen referensi...');
+              }
+              if (progressEvent.loaded >= progressEvent.total && !progressTimer) {
+                updateProgress(id, 70, 'Mengindeks ke basis referensi...');
+                currentProgress = 70;
+                progressTimer = window.setInterval(() => {
+                  currentProgress = Math.min(93, currentProgress + 3);
+                  updateProgress(id, currentProgress, 'Mengindeks ke basis referensi...');
+                }, 800);
+              }
+            }
+          },
+        });
+
+        if (progressTimer) {
+          window.clearInterval(progressTimer);
+          progressTimer = null;
+        }
+        updateProgress(id, 100, 'Referensi siap digunakan');
+        updateJob(id, 'completed');
+        onSuccess?.();
+      } catch (err) {
+        if (progressTimer) window.clearInterval(progressTimer);
+        updateJob(id, 'failed');
+        if (!isAbortError(err)) {
+          pushToast('error', apiErrorMsg(err, 'nbRefUploadError'), 12000);
+        }
+      } finally {
+        if (progressTimer) window.clearInterval(progressTimer);
+        abortControllersRef.current.delete(id);
+        refActiveRef.current--;
+        window.setTimeout(processNextReferenceInQueue, 350);
+      }
+    })();
+  };
+
+  const startReferenceUpload = (files: File[], reportId: string, onSuccess?: () => void, replace = false) => {
+    if (!files.length) return;
+    files.forEach((file) => {
+      const id = `ref-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      addJob(id, 'uploading', file.name, 'repository', 5, 'Menunggu antrean...');
+      registerCancelHandler?.(id, () => {
+        refQueueRef.current = refQueueRef.current.filter(item => item.id !== id);
+      });
+      refQueueRef.current.push({ id, filename: file.name, file, reportId, onSuccess, replace });
+    });
+    processNextReferenceInQueue();
+  };
+
   return (
-    <ContractUploadContext.Provider value={{ jobs, startUpload, startBatchUpload, retryJob, clearJobs, notify, subscribe }}>
+    <ContractUploadContext.Provider value={{ jobs, startUpload, startBatchUpload, startReferenceUpload, retryJob, clearJobs, notify, subscribe }}>
       {children}
       {/* Floating dockable pipeline inspector */}
       <FloatingUploadInspector />

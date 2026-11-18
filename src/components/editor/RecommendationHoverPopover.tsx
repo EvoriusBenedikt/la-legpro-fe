@@ -1,12 +1,13 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Loader2, MessageSquarePlus, Scale, Sparkles, X,
+  AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Loader2, MessageSquarePlus, RefreshCw, Scale, Sparkles, X,
 } from 'lucide-react';
+import api from '../../services/api';
 import type { EditorRecommendation } from './recommendationMatcher';
 import type { PopoverState } from './useRecommendationPopover';
-import { useStrings } from '../../i18n';
+import { fill, useStrings } from '../../i18n';
 import './RecommendationHoverPopover.css';
 
 export function formatRegulationPreview(raw?: string): string {
@@ -47,6 +48,26 @@ interface RecommendationHoverPopoverProps {
   onJumpToPanel: (recId: string) => void;
 }
 
+interface LiveVerifyOverride {
+  legal_status: string;
+  status_note?: string | null;
+  last_verified_at?: string | null;
+  verification_state: string;
+  status_changed?: boolean;
+}
+
+function formatRelativeAge(iso?: string | null): string | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return null;
+  const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 2) return null;
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 export default function RecommendationHoverPopover({
   popover,
   popoverRef,
@@ -68,6 +89,8 @@ export default function RecommendationHoverPopover({
   const t = useStrings();
   const [statuteIdx, setStatuteIdx] = useState(0);
   const [isStatuteExpanded, setIsStatuteExpanded] = useState(false);
+  const [verifyingRegId, setVerifyingRegId] = useState<number | null>(null);
+  const [liveOverrides, setLiveOverrides] = useState<Record<number, LiveVerifyOverride>>({});
 
   const activeRecId = popover.recIds[popover.activeIdx] ?? popover.recIds[0];
   const rec = recommendations.find((r) => r.id === activeRecId);
@@ -84,6 +107,58 @@ export default function RecommendationHoverPopover({
   const isGenerating = generatingRecId === rec.id;
   const severityCls = rec.status === 'FATAL' ? 'rec-citation-badge--fatal' : 'rec-citation-badge--beresiko';
   const citationLabel = rec.regulation || t.edPopoverGeneral;
+
+  const regId = activeStatute?.regulation_id ?? null;
+  const liveInfo = regId != null ? liveOverrides[regId] : undefined;
+  const effectiveStatus = (liveInfo?.legal_status || activeStatute?.legal_status || 'berlaku').toLowerCase();
+  const effectiveVerifiedAt = liveInfo?.last_verified_at ?? activeStatute?.last_verified_at ?? null;
+  const isUnreachable = liveInfo?.verification_state === 'cached_portal_unreachable';
+
+  const statusLabel =
+    effectiveStatus === 'dicabut'
+      ? t.regStatusDicabut
+      : effectiveStatus === 'dicabut_sebagian'
+        ? t.regStatusDicabutSebagian
+        : effectiveStatus === 'diubah'
+          ? t.regStatusDiubah
+          : t.regStatusBerlaku;
+
+  const statusTone =
+    isUnreachable
+      ? 'muted'
+      : effectiveStatus === 'dicabut'
+        ? 'danger'
+        : effectiveStatus === 'diubah' || effectiveStatus === 'dicabut_sebagian'
+          ? 'warn'
+          : 'ok';
+
+  const relAge = formatRelativeAge(effectiveVerifiedAt);
+  const freshnessText = isUnreachable
+    ? t.regFreshnessPortalUnreachable
+    : effectiveVerifiedAt
+      ? (relAge ? fill(t.regFreshnessVerifiedAgo, { time: relAge }) : t.regFreshnessJustVerified)
+      : t.regFreshnessUnverified;
+
+  const handleVerifyLive = async () => {
+    if (regId == null || verifyingRegId === regId) return;
+    setVerifyingRegId(regId);
+    try {
+      const { data } = await api.post<LiveVerifyOverride>(`/api/regulations/${regId}/verify-live`);
+      setLiveOverrides((prev) => ({ ...prev, [regId]: data }));
+    } catch {
+      setLiveOverrides((prev) => ({
+        ...prev,
+        [regId]: {
+          legal_status: effectiveStatus,
+          last_verified_at: effectiveVerifiedAt,
+          verification_state: 'cached_portal_unreachable',
+          status_changed: false,
+        },
+      }));
+    } finally {
+      setVerifyingRegId(null);
+    }
+  };
 
   return createPortal(
     <div
@@ -178,6 +253,48 @@ export default function RecommendationHoverPopover({
                   <span className="rec-sektor-pill">{activeStatute.sektor}</span>
                 )}
               </button>
+
+              <div className="rec-freshness-row">
+                <span className={`rec-freshness-pill rec-freshness-pill--${statusTone}`}>
+                  {statusLabel} • {freshnessText}
+                </span>
+                {regId != null && (
+                  <button
+                    type="button"
+                    className="rec-verify-live-btn"
+                    onClick={handleVerifyLive}
+                    disabled={verifyingRegId === regId}
+                    title={t.regFreshnessVerifyLiveBtn}
+                  >
+                    <RefreshCw
+                      size={11}
+                      className={verifyingRegId === regId ? 'rec-spin' : undefined}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {verifyingRegId === regId ? t.regFreshnessVerifying : t.regFreshnessVerifyLiveBtn}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {liveInfo?.status_changed && (
+                <div className="rec-freshness-alert" role="status">
+                  <AlertTriangle size={12} aria-hidden="true" />
+                  <span>{fill(t.regFreshnessStatusChangedAlert, { status: statusLabel })}</span>
+                </div>
+              )}
+
+              {activeStatute.amended_by && activeStatute.amended_by.length > 0 && (
+                <div className="rec-amended-chips">
+                  {activeStatute.amended_by.map((am, idx) => (
+                    <span key={`${am.canonical_key}-${idx}`} className="rec-amended-chip">
+                      {am.relation_type === 'PARTIALLY_REPEALED_BY' ? t.regStatusDicabutSebagian : t.regStatusDiubah}:{' '}
+                      {am.canonical_key}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {isStatuteExpanded && (
                 <div className="rec-statute-body">

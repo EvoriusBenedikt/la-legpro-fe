@@ -793,6 +793,7 @@ function JobsDataSection() {
 }
 
 const LegalRepository = lazy(() => import('./LegalRepository'));
+const ScraperConfig = lazy(() => import('./ScraperConfig'));
 
 function LegalRepositorySection() {
   const t = useStrings();
@@ -800,6 +801,17 @@ function LegalRepositorySection() {
     <div className="settings-section settings-section--wide">
       <Suspense fallback={<div style={{ padding: '32px', textAlign: 'center' }}>{t.appLoading}</div>}>
         <LegalRepository />
+      </Suspense>
+    </div>
+  );
+}
+
+function ScraperConfigSection() {
+  const t = useStrings();
+  return (
+    <div className="settings-section settings-section--wide">
+      <Suspense fallback={<div style={{ padding: '32px', textAlign: 'center' }}>{t.appLoading}</div>}>
+        <ScraperConfig />
       </Suspense>
     </div>
   );
@@ -868,6 +880,7 @@ function buildCategories(t: Record<StringKey, string>): CategoryDef[] {
       icon: BookOpen,
       sections: [
         { id: 'legal-repository-docs', label: t.navRepository, icon: BookOpen, Component: LegalRepositorySection },
+        { id: 'legal-repository-scraper', label: t.scrTitle, icon: Database, Component: ScraperConfigSection },
       ],
     },
   ];

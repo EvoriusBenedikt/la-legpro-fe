@@ -231,14 +231,13 @@
 /* ── Tier 2: Word / Google Docs Formatting Ribbon ── */
 .ed-ribbon {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 7px 16px;
+  gap: 4px 6px;
+  padding: 6px 16px;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-color);
   flex: 0 0 auto;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .ed-ribbon-group {
@@ -456,11 +455,9 @@
 }
 
 .ed-canvas-scroll {
-  overflow-y: auto;
+  overflow: auto;
   padding: 28px clamp(16px, 3vw, 48px) 64px;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
+  display: block;
   scrollbar-width: thin;
   scrollbar-color: var(--border-color) transparent;
 }
@@ -1516,6 +1513,47 @@
   opacity: 0.5;
 }
 
+.ed-statusbar-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ed-statusbar-zoom-btn,
+.ed-statusbar-zoom-val {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  font-weight: 540;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ed-statusbar-zoom-btn {
+  width: 20px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.ed-statusbar-zoom-btn:hover:not(:disabled),
+.ed-statusbar-zoom-val:hover {
+  background: var(--bg-element);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.ed-statusbar-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* ── Collaborators topbar button & live presence pill ── */
 .ed-collab-toolbar-group {
   display: inline-flex;
@@ -1893,18 +1931,20 @@
 .ed-canvas-layout {
   position: relative;
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   align-items: flex-start;
   gap: 24px;
   width: 100%;
   min-height: 100%;
+  margin: 0 auto;
 }
 
 .ed-paper-container {
   position: relative;
-  flex: 0 0 auto;
+  flex: 0 1 780px;
   width: 100%;
   max-width: 780px;
+  min-width: 0;
 }
 
 .ed-selection-pill {

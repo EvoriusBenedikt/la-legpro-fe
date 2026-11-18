@@ -46,6 +46,7 @@ export default function EditorFloatingGutter({
   const [positions, setPositions] = useState<Record<string, number>>({});
 
   useEffect(() => {
+    if (comments.length === 0 && !pendingComment) return;
     const paper = getPaperElement();
     if (!paper) return;
 
@@ -121,6 +122,10 @@ export default function EditorFloatingGutter({
       window.removeEventListener('resize', onScrollOrResize);
     };
   }, [getPaperElement, comments, pendingComment]);
+
+  if (comments.length === 0 && !pendingComment) {
+    return null;
+  }
 
   return (
     <div className="ed-floating-gutter" aria-label={t.edTabComments}>
