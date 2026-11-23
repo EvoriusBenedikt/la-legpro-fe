@@ -360,6 +360,46 @@ export default function DocumentEditor({
   const [kbStaleReason, setKbStaleReason] = useState<string | null>(null);
   const [missingClauses, setMissingClauses] = useState<MissingClauseGap[]>([]);
   const [contractType, setContractType] = useState<string>('GENERAL');
+  const [exportingRecFormat, setExportingRecFormat] = useState<'pdf' | 'docx' | null>(null);
+
+  const handleExportRecommendations = async (format: 'pdf' | 'docx') => {
+    if (exportingRecFormat) return;
+    setExportingRecFormat(format);
+    const isIndo = t.edTabRecommendations === 'Rekomendasi AI';
+    try {
+      const res = await api.post(
+        '/api/compliance-history/export-recommendations',
+        {
+          report_id: reportId,
+          filename: filename || 'Contract_Recommendations',
+          contract_type: contractType,
+          summary,
+          missing_clauses: missingClauses.filter((g) => g.resolution_status !== 'dismissed'),
+          recommendations: recommendations.filter((r) => r.state !== 'dismissed'),
+          format,
+          locale: isIndo ? 'id' : 'en',
+        },
+        { responseType: 'blob' }
+      );
+      const mime = format === 'docx'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/pdf';
+      const blob = new Blob([res.data], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const baseName = stripExt(filename || 'Contract_Recommendations');
+      link.href = url;
+      link.download = `${baseName}_AI_Recommendations.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export AI recommendations:', err);
+    } finally {
+      setExportingRecFormat(null);
+    }
+  };
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
   const saveStatusRef = useRef<SaveStatus>('saved');
@@ -2568,6 +2608,33 @@ export default function DocumentEditor({
           <div className="ed-rail-body" role="tabpanel">
             {activeTab === 'recommendations' ? (
               <>
+                <div className="ed-rec-export-bar">
+                  <span className="ed-rec-export-label">
+                    {t.edTabRecommendations === 'Rekomendasi AI' ? 'Ekspor Rekomendasi AI' : 'Export AI Recommendations'}
+                  </span>
+                  <div className="ed-rec-export-actions">
+                    <button
+                      type="button"
+                      className="ed-rec-export-btn"
+                      disabled={exportingRecFormat !== null}
+                      onClick={() => void handleExportRecommendations('pdf')}
+                      title={t.edTabRecommendations === 'Rekomendasi AI' ? 'Unduh Memo Rekomendasi AI (PDF)' : 'Download AI Recommendations Memo (PDF)'}
+                    >
+                      <Download size={12} aria-hidden="true" />
+                      <span>{exportingRecFormat === 'pdf' ? '...' : 'PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ed-rec-export-btn ed-rec-export-btn--docx"
+                      disabled={exportingRecFormat !== null}
+                      onClick={() => void handleExportRecommendations('docx')}
+                      title={t.edTabRecommendations === 'Rekomendasi AI' ? 'Unduh Memo Rekomendasi AI (DOCX)' : 'Download AI Recommendations Memo (DOCX)'}
+                    >
+                      <Download size={12} aria-hidden="true" />
+                      <span>{exportingRecFormat === 'docx' ? '...' : 'DOCX'}</span>
+                    </button>
+                  </div>
+                </div>
                 {(missingClauses.length > 0 || contractType !== 'GENERAL') && (
                   <MissingClausesPanel
                     reportId={reportId}

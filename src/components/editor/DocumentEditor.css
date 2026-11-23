@@ -1520,6 +1520,67 @@
   scrollbar-color: var(--border-color) transparent;
 }
 
+.ed-rec-export-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--bg-element);
+  border: 1px solid var(--border-color);
+}
+
+.ed-rec-export-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.ed-rec-export-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ed-rec-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-color);
+  background: var(--accent-glow);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ed-rec-export-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.ed-rec-export-btn--docx {
+  color: #0284c7;
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(14, 165, 233, 0.28);
+}
+
+.ed-rec-export-btn--docx:hover:not(:disabled) {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(14, 165, 233, 0.45);
+}
+
+.ed-rec-export-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .ed-rail-empty {
   margin: 12px 0 0;
   color: var(--text-secondary);
