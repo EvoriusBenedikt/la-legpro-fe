@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Loader2, 
-  Ban, 
+import {
+  Loader2,
+  Ban,
   BookOpen,
   ChevronDown,
-  ChevronLeft, 
-  ChevronRight, 
+  ChevronLeft,
+  ChevronRight,
   GripVertical,
-  CheckCircle2, 
+  CheckCircle2,
   XCircle,
   FileText,
   X
@@ -50,10 +50,10 @@ export default function FloatingUploadInspector() {
 
   const activeWorkers: JobEntry[] = isContractMode
     ? (() => {
-        const contractJobs = activeJobs.filter(j => j.type === 'contract');
-        const running = contractJobs.filter(isContractWorkerActive);
-        return running.length > 0 ? running : (contractJobs[0] ? [contractJobs[0]] : []);
-      })()
+      const contractJobs = activeJobs.filter(j => j.type === 'contract');
+      const running = contractJobs.filter(isContractWorkerActive);
+      return running.length > 0 ? running : (contractJobs[0] ? [contractJobs[0]] : []);
+    })()
     : (currentJob ? [currentJob] : []);
 
   const activeWorkerIds = new Set(activeWorkers.map(w => w.id));
@@ -295,14 +295,14 @@ export default function FloatingUploadInspector() {
   const isReference = (currentJob?.type ?? completedNotice?.type) === 'repository';
   const pct = activeWorkers.length > 0
     ? Math.max(
-        5,
-        Math.min(
-          100,
-          Math.round(
-            activeWorkers.reduce((sum, w) => sum + (w.progress ?? 12), 0) / activeWorkers.length
-          )
+      5,
+      Math.min(
+        100,
+        Math.round(
+          activeWorkers.reduce((sum, w) => sum + (w.progress ?? 12), 0) / activeWorkers.length
         )
       )
+    )
     : 100;
 
   // ── Option A: Collapsed Tab stuck to wall with draggable magnetic snap ──
@@ -314,17 +314,17 @@ export default function FloatingUploadInspector() {
 
     const tabStyle: React.CSSProperties = isAirborne
       ? {
-          position: 'fixed',
-          left: `${tabDragPos.x}px`,
-          top: `${tabDragPos.y}px`,
-          right: 'auto',
-          zIndex: 850,
-        }
+        position: 'fixed',
+        left: `${tabDragPos.x}px`,
+        top: `${tabDragPos.y}px`,
+        right: 'auto',
+        zIndex: 850,
+      }
       : {
-          position: 'fixed',
-          top: `${pos.y}px`,
-          ...(dockSide === 'left' ? { left: 0, right: 'auto' } : { right: 0, left: 'auto' }),
-        };
+        position: 'fixed',
+        top: `${pos.y}px`,
+        ...(dockSide === 'left' ? { left: 0, right: 'auto' } : { right: 0, left: 'auto' }),
+      };
 
     return (
       <div
@@ -371,50 +371,50 @@ export default function FloatingUploadInspector() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
         >
-        <div className="floating-inspector-drag-handle">
-          <div className="floating-header-orb shrink-0" aria-hidden="true">
-            {currentJob ? (
-              isReference ? (
-                <BookOpen size={16} className="text-emerald-500" />
+          <div className="floating-inspector-drag-handle">
+            <div className="floating-header-orb shrink-0" aria-hidden="true">
+              {currentJob ? (
+                isReference ? (
+                  <BookOpen size={16} className="text-emerald-500" />
+                ) : (
+                  <LoadingOrb inline size={20} state="solving" />
+                )
+              ) : completedNotice?.status === 'completed' ? (
+                <CheckCircle2 size={16} className="text-emerald-500" />
               ) : (
-                <LoadingOrb inline size={20} state="solving" />
-              )
-            ) : completedNotice?.status === 'completed' ? (
-              <CheckCircle2 size={16} className="text-emerald-500" />
-            ) : (
-              <XCircle size={16} className="text-red-500" />
-            )}
+                <XCircle size={16} className="text-red-500" />
+              )}
+            </div>
+            <span className="floating-inspector-title">
+              {isReference
+                ? (locale.startsWith('id') ? 'Basis Referensi' : 'Reference Base')
+                : (locale.startsWith('id') ? 'Proses Analisis' : 'Analysis Pipeline')}
+              {isReference && <span className="floating-ref-badge">REF</span>}
+              {totalBatch > 1 && (
+                <span className="floating-job-count">{currentStep}/{totalBatch}</span>
+              )}
+            </span>
           </div>
-          <span className="floating-inspector-title">
-            {isReference
-              ? (locale.startsWith('id') ? 'Basis Referensi' : 'Reference Base')
-              : (locale.startsWith('id') ? 'Proses Analisis' : 'Analysis Pipeline')}
-            {isReference && <span className="floating-ref-badge">REF</span>}
-            {totalBatch > 1 && (
-              <span className="floating-job-count">{currentStep}/{totalBatch}</span>
-            )}
-          </span>
+
+          {/* Collapse button: arrow points towards the docked wall */}
+          <button
+            type="button"
+            className="floating-collapse-btn"
+            onClick={() => setIsCollapsed(true)}
+            title={dockSide === 'right' ? (locale.startsWith('id') ? 'Sembunyikan ke sisi kanan' : 'Collapse to right wall') : (locale.startsWith('id') ? 'Sembunyikan ke sisi kiri' : 'Collapse to left wall')}
+            aria-label="Collapse inspector"
+          >
+            {dockSide === 'right' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          </button>
         </div>
 
-        {/* Collapse button: arrow points towards the docked wall */}
-        <button
-          type="button"
-          className="floating-collapse-btn"
-          onClick={() => setIsCollapsed(true)}
-          title={dockSide === 'right' ? (locale.startsWith('id') ? 'Sembunyikan ke sisi kanan' : 'Collapse to right wall') : (locale.startsWith('id') ? 'Sembunyikan ke sisi kiri' : 'Collapse to left wall')}
-          aria-label="Collapse inspector"
-        >
-          {dockSide === 'right' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-        </button>
-      </div>
-
-      {/* Main Body */}
-      <div className="floating-inspector-body" aria-live="polite" aria-atomic="false">
-        {currentJob ? (
-          <div className="floating-job-content">
-            {isContractMode ? (
-              <div className="fui-workers-list">
-                {activeWorkers.map((worker) => (
+        {/* Main Body */}
+        <div className="floating-inspector-body" aria-live="polite" aria-atomic="false">
+          {currentJob ? (
+            <div className="floating-job-content">
+              {isContractMode ? (
+                <div className="fui-workers-list">
+                  {activeWorkers.map((worker) => (
                     <div key={worker.id} className="fui-worker-card">
                       <div className="floating-job-top">
                         <div className="floating-job-name-wrap">
@@ -441,166 +441,166 @@ export default function FloatingUploadInspector() {
                       </div>
                     </div>
                   ))}
-              </div>
-            ) : (
-              <>
-                <div className="floating-job-top">
-                  <div className="floating-job-name-wrap">
-                    <BookOpen size={14} className="text-emerald-400 shrink-0" />
-                    <span className="floating-job-name" title={currentJob.label}>
-                      {currentJob.label}
-                    </span>
+                </div>
+              ) : (
+                <>
+                  <div className="floating-job-top">
+                    <div className="floating-job-name-wrap">
+                      <BookOpen size={14} className="text-emerald-400 shrink-0" />
+                      <span className="floating-job-name" title={currentJob.label}>
+                        {currentJob.label}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="floating-cancel-btn"
+                      onClick={() => cancelJob(currentJob.id)}
+                      title={locale.startsWith('id') ? 'Batalkan unggahan' : 'Cancel upload'}
+                    >
+                      <Ban size={11} />
+                      <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    className="floating-cancel-btn"
-                    onClick={() => cancelJob(currentJob.id)}
-                    title={locale.startsWith('id') ? 'Batalkan unggahan' : 'Cancel upload'}
-                  >
-                    <Ban size={11} />
-                    <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
-                  </button>
-                </div>
+                  {/* Live Progress Bar (Repository) */}
+                  <div className="floating-progress-track">
+                    <div
+                      className="floating-progress-bar floating-progress-bar--reference"
+                      style={{ transform: `scaleX(${pct / 100})` }}
+                    />
+                  </div>
 
-                {/* Live Progress Bar (Repository) */}
-                <div className="floating-progress-track">
-                  <div
-                    className="floating-progress-bar floating-progress-bar--reference"
-                    style={{ transform: `scaleX(${pct / 100})` }}
-                  />
-                </div>
+                  {/* Status Stage & Percentage */}
+                  <div className="floating-job-bottom">
+                    <span className="floating-job-stage">
+                      {currentJob.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
+                    </span>
+                    <span className="floating-job-pct">{pct}%</span>
+                  </div>
+                </>
+              )}
 
-                {/* Status Stage & Percentage */}
-                <div className="floating-job-bottom">
-                  <span className="floating-job-stage">
-                    {currentJob.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
-                  </span>
-                  <span className="floating-job-pct">{pct}%</span>
-                </div>
-              </>
-            )}
-
-            {/* Up-next queue preview & cancellation */}
-            {queuedJobs.length > 0 && (
-              <div className="fui-queue-section">
-                <div className="fui-queue-header">
-                  <span className="fui-queue-label">
-                    {t.fuiUpNext} ({queuedJobs.length})
-                  </span>
-                  {queuedJobs.length > 1 && (
-                    <button
-                      type="button"
-                      className="fui-cancel-all-btn"
-                      onClick={handleCancelAllQueued}
-                    >
-                      {t.fuiCancelQueued}
-                    </button>
-                  )}
-                </div>
-
-                <ul className="fui-queue-list">
-                  {visibleQueue.map((item) => (
-                    <li key={item.id} className="fui-queue-item">
-                      <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
-                      <span className="fui-queue-filename" title={item.label}>
-                        {item.label}
-                      </span>
+              {/* Up-next queue preview & cancellation */}
+              {queuedJobs.length > 0 && (
+                <div className="fui-queue-section">
+                  <div className="fui-queue-header">
+                    <span className="fui-queue-label">
+                      {t.fuiUpNext} ({queuedJobs.length})
+                    </span>
+                    {queuedJobs.length > 1 && (
                       <button
                         type="button"
-                        className="fui-queue-remove-btn"
-                        onClick={() => handleCancelQueued(item.id)}
-                        aria-label={`${t.fuiCancelItem} ${item.label}`}
-                        title={t.fuiCancelItem}
+                        className="fui-cancel-all-btn"
+                        onClick={handleCancelAllQueued}
                       >
-                        <X size={13} aria-hidden="true" />
+                        {t.fuiCancelQueued}
                       </button>
-                    </li>
-                  ))}
-                </ul>
-
-                {hasOverflow && (
-                  <>
-                    {isQueueExpanded && (
-                      <ul className="fui-queue-list fui-queue-overflow">
-                        {overflowQueue.map((item) => (
-                          <li key={item.id} className="fui-queue-item">
-                            <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
-                            <span className="fui-queue-filename" title={item.label}>
-                              {item.label}
-                            </span>
-                            <button
-                              type="button"
-                              className="fui-queue-remove-btn"
-                              onClick={() => handleCancelQueued(item.id)}
-                              aria-label={`${t.fuiCancelItem} ${item.label}`}
-                              title={t.fuiCancelItem}
-                            >
-                              <X size={13} aria-hidden="true" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
                     )}
+                  </div>
 
-                    <button
-                      type="button"
-                      className="fui-queue-toggle"
-                      onClick={() => setIsQueueExpanded((prev) => !prev)}
-                      aria-expanded={isQueueExpanded}
-                    >
-                      <span className="fui-queue-dot" aria-hidden="true" />
-                      <span>
-                        {isQueueExpanded
-                          ? t.fuiHideQueue
-                          : fill(t.fuiMoreInQueue, { n: overflowQueue.length })}
-                      </span>
-                      <ChevronDown
-                        size={14}
-                        className={`fui-chevron${isQueueExpanded ? ' is-open' : ''}`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        ) : completedNotice ? (
-          <div className="floating-complete-card">
-            {completedNotice.status === 'completed' ? (
-              <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
-            ) : (
-              <XCircle size={16} className="text-red-500 shrink-0" />
-            )}
-            <span className="floating-complete-text">
-              {completedNotice.status === 'completed'
-                ? (completedNotice.type === 'repository'
+                  <ul className="fui-queue-list">
+                    {visibleQueue.map((item) => (
+                      <li key={item.id} className="fui-queue-item">
+                        <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
+                        <span className="fui-queue-filename" title={item.label}>
+                          {item.label}
+                        </span>
+                        <button
+                          type="button"
+                          className="fui-queue-remove-btn"
+                          onClick={() => handleCancelQueued(item.id)}
+                          aria-label={`${t.fuiCancelItem} ${item.label}`}
+                          title={t.fuiCancelItem}
+                        >
+                          <X size={13} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {hasOverflow && (
+                    <>
+                      {isQueueExpanded && (
+                        <ul className="fui-queue-list fui-queue-overflow">
+                          {overflowQueue.map((item) => (
+                            <li key={item.id} className="fui-queue-item">
+                              <FileText size={13} className="fui-queue-icon" aria-hidden="true" />
+                              <span className="fui-queue-filename" title={item.label}>
+                                {item.label}
+                              </span>
+                              <button
+                                type="button"
+                                className="fui-queue-remove-btn"
+                                onClick={() => handleCancelQueued(item.id)}
+                                aria-label={`${t.fuiCancelItem} ${item.label}`}
+                                title={t.fuiCancelItem}
+                              >
+                                <X size={13} aria-hidden="true" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      <button
+                        type="button"
+                        className="fui-queue-toggle"
+                        onClick={() => setIsQueueExpanded((prev) => !prev)}
+                        aria-expanded={isQueueExpanded}
+                      >
+                        <span className="fui-queue-dot" aria-hidden="true" />
+                        <span>
+                          {isQueueExpanded
+                            ? t.fuiHideQueue
+                            : fill(t.fuiMoreInQueue, { n: overflowQueue.length })}
+                        </span>
+                        <ChevronDown
+                          size={14}
+                          className={`fui-chevron${isQueueExpanded ? ' is-open' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : completedNotice ? (
+            <div className="floating-complete-card">
+              {completedNotice.status === 'completed' ? (
+                <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
+              ) : (
+                <XCircle size={16} className="text-red-500 shrink-0" />
+              )}
+              <span className="floating-complete-text">
+                {completedNotice.status === 'completed'
+                  ? (completedNotice.type === 'repository'
                     ? (locale.startsWith('id') ? `Referensi ditambahkan: ${completedNotice.label}` : `Reference added: ${completedNotice.label}`)
                     : (locale.startsWith('id') ? `Analisis selesai: ${completedNotice.label}` : `Analysis complete: ${completedNotice.label}`))
-                : (locale.startsWith('id') ? `Gagal / dibatalkan: ${completedNotice.label}` : `Failed / cancelled: ${completedNotice.label}`)}
-            </span>
-            <button
-              type="button"
-              className="floating-complete-close-btn"
-              onClick={() => setCompletedNotice(null)}
-              title={locale.startsWith('id') ? 'Tutup' : 'Dismiss'}
-              style={{
-                marginLeft: 'auto',
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                padding: '2px',
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
-            >
-              <X size={14} />
-            </button>
-          </div>
-        ) : null}
-      </div>
+                  : (locale.startsWith('id') ? `Gagal / dibatalkan: ${completedNotice.label}` : `Failed / cancelled: ${completedNotice.label}`)}
+              </span>
+              <button
+                type="button"
+                className="floating-complete-close-btn"
+                onClick={() => setCompletedNotice(null)}
+                title={locale.startsWith('id') ? 'Tutup' : 'Dismiss'}
+                style={{
+                  marginLeft: 'auto',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--text-muted)',
+                  padding: '2px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

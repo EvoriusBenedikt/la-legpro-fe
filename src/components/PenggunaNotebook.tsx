@@ -548,13 +548,13 @@ export default function PenggunaNotebook() {
   useEffect(
     () =>
       subscribe((job) => {
-        if ((job.status !== 'done' && job.status !== 'processing') || !job.reportId) return;
+        if ((job.status !== 'done' && job.status !== 'processing' && job.status !== 'error') || !job.reportId) return;
         const newDocId = job.reportId; // capture: TS narrowing doesn't cross the .then boundary
         api.get(`/api/compliance-history/${reportId}/documents`)
           .then((res) => {
             const list: NotebookDocItem[] = res.data.documents ?? [];
             setDocs(list);
-            if (list.some((d) => d.id === newDocId)) setSelectedId(newDocId);
+            if (job.status !== 'error' && list.some((d) => d.id === newDocId)) setSelectedId(newDocId);
           })
           .catch(() => { /* keep the current list */ });
       }),

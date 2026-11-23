@@ -132,9 +132,15 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const handleJobFailure = (id: string, filename: string, err: unknown) => {
+  const cleanupPendingReport = (savedReportId?: string) => {
+    if (!savedReportId) return;
+    api.delete(`/api/compliance-history/${savedReportId}`).catch(() => {});
+  };
+
+  const handleJobFailure = (id: string, filename: string, err: unknown, savedReportId?: string) => {
+    cleanupPendingReport(savedReportId);
     if (isAbortError(err) || (err instanceof LocalizedError && 'key' in err.msg && err.msg.key === 'pqToastCancelled')) {
-      const cancelJobRecord: UploadJob = { id, filename, status: 'error', error: { key: 'pqToastCancelled' } };
+      const cancelJobRecord: UploadJob = { id, filename, status: 'error', error: { key: 'pqToastCancelled' }, reportId: savedReportId };
       setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...cancelJobRecord } : j)));
       updateJob(id, 'failed');
       listenersRef.current.forEach(listener => listener(cancelJobRecord));
@@ -142,13 +148,13 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const reason: Msg = err instanceof LocalizedError ? err.msg : { key: 'errSystem' };
-    const errJob: UploadJob = { id, filename, status: 'error', error: reason };
+    const errJob: UploadJob = { id, filename, status: 'error', error: reason, reportId: savedReportId };
     setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...errJob } : j)));
     updateJob(id, 'failed');
     listenersRef.current.forEach(listener => listener(errJob));
   };
 
-  const registerBackendCancel = (id: string, controller: AbortController, backendJobId?: string) => {
+  const registerBackendCancel = (id: string, controller: AbortController, backendJobId?: string, savedReportId?: string) => {
     registerCancelHandler?.(id, () => {
       controller.abort();
       removeFromAllQueues(id);
@@ -156,6 +162,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (backendJobId) {
         api.post(`/api/check-compliance/cancel/${backendJobId}`).catch(() => { });
       }
+      cleanupPendingReport(savedReportId);
       setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
     });
   };
@@ -331,7 +338,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       abortControllersRef.current.set(id, controller);
 
       try {
-        registerBackendCancel(id, controller, backendJobId);
+        registerBackendCancel(id, controller, backendJobId, savedReportId);
         await api.post(`/api/check-compliance/extract/${backendJobId}`, null, {
           signal: controller.signal,
         }).catch((e) => {
@@ -355,7 +362,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         analyzeQueueRef.current.push({ id, filename, backendJobId, savedReportId });
       } catch (err) {
         abortControllersRef.current.delete(id);
-        handleJobFailure(id, filename, err);
+        handleJobFailure(id, filename, err, savedReportId);
       } finally {
         onDone?.();
       }
@@ -375,7 +382,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       abortControllersRef.current.set(id, controller);
 
       try {
-        registerBackendCancel(id, controller, backendJobId);
+        registerBackendCancel(id, controller, backendJobId, savedReportId);
         await api.post(`/api/check-compliance/analyze/${backendJobId}`, null, {
           signal: controller.signal,
         }).catch((e) => {
@@ -403,7 +410,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         saveQueueRef.current.push({ id, filename, savedReportId, data });
       } catch (err) {
         abortControllersRef.current.delete(id);
-        handleJobFailure(id, filename, err);
+        handleJobFailure(id, filename, err, savedReportId);
       } finally {
         onDone?.();
       }
