@@ -8,6 +8,9 @@ import api, { isAbortError, isTimeoutError, isNetworkError, uploadAttachment, li
 import type { AttachmentMeta } from '../services/api';
 import { PendingChipRow, MessageAttachmentChips } from './ChatAttachments';
 import type { PendingAttachment } from './ChatAttachments';
+import { DEMO_OPINION_MESSAGES } from '../tour/demoData';
+import { useOptionalTour } from '../tour/tourContext';
+import { usePageTour } from '../tour/usePageTour';
 import { getSettings, type Locale } from '../settings';
 import { useStrings, useLocale, fill, msg, STRINGS, GREETING_POOLS, type Dict, type Msg, type StringKey } from '../i18n';
 import { useAuth } from '../hooks/useAuth';
@@ -646,7 +649,13 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     () => conversations.find(c => c.id === activeConversationId) ?? conversations[0],
     [conversations, activeConversationId]
   );
-  const messages = activeConversation?.messages ?? [];
+  const tour = useOptionalTour();
+  usePageTour('opinion', true);
+  const rawMessages = activeConversation?.messages ?? [];
+  const messages =
+    tour?.activeTourId === 'opinion' && rawMessages.length === 0
+      ? DEMO_OPINION_MESSAGES
+      : rawMessages;
 
   /* Attachment chips belonging to the ACTIVE conversation (the state array
      may also hold chips from other conversations — they stay alive if the
@@ -1415,7 +1424,11 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
           aria-label={t.opPanelLabel}
           inert={historyHidden && !panelOpen}
         >
-          <button className="conversation-new-btn" onClick={handleCreateConversation}>
+          <button
+            className="conversation-new-btn"
+            data-tour="op-new-chat"
+            onClick={handleCreateConversation}
+          >
             <Plus size={16} />
             <span>{t.opNew}</span>
           </button>
@@ -1487,7 +1500,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
             </div>
           </div>
           )}
-          <div className="conversation-list">
+          <div className="conversation-list" data-tour="op-history">
             {pinnedConversations.length > 0 && (
               <div className="conversation-section-label">{t.opPinned}</div>
             )}
@@ -1990,13 +2003,14 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
             )}
             <PendingChipRow chips={visiblePending} onRemove={handleRemovePending} />
             <WorkBeam active={isLoading}>
-              <div className="input-container">
+              <div className="input-container" data-tour="op-input">
                 {/* Paperclip (2026-10-12): reuses the quiet-icon grammar;
                     the hidden input carries the accept filter (server-side
                     magic-byte sniffing is the backstop). */}
                 <button
                   type="button"
                   className="conv-icon-btn attach-btn"
+                  data-tour="op-attach"
                   onClick={() => fileInputRef.current?.click()}
                   aria-label={t.opAttach}
                   title={t.opAttach}

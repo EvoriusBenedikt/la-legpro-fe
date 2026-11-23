@@ -18,6 +18,7 @@ import { useStrings, fill, msg, plural, statusLabel, LocalizedError, type Msg, t
 import { useAuth } from '../hooks/useAuth';
 import LoadingOrb from './LoadingOrb';
 import AdminAccessGrants from './AdminAccessGrants';
+import { usePageTour } from '../tour/usePageTour';
 import { ConfirmDialog, type ConfirmState } from './ConfirmDialog';
 
 interface StatusDoc {
@@ -596,6 +597,7 @@ export default function AdminDashboard() {
 
   // Lazy: AdminAccessGrants fetches on first expand; the dashboard only owns the toggle.
   const toggleGrants = () => setGrantsExpanded(expanded => !expanded);
+  usePageTour('admin', !loading);
 
   // Abort + sequence refs for the audit race guard (see fetchAudit below).
   const auditAbortRef = useRef<AbortController | null>(null);
@@ -1227,6 +1229,7 @@ export default function AdminDashboard() {
             <button
               type="button"
               className="admin-health-tile admin-grants-trigger"
+              data-tour="admin-access-grants"
               aria-expanded={grantsExpanded}
               aria-controls="admin-active-grants"
               aria-label={tr.admGrantsToggleAria}
@@ -1323,7 +1326,7 @@ export default function AdminDashboard() {
               as the admin role's job). Exact-role admin only; every guard
               is re-checked server-side (admin.py). */}
           {isAdminRole && (
-            <section className="admin-panel" aria-labelledby="admin-users-title">
+            <section className="admin-panel" aria-labelledby="admin-users-title" data-tour="admin-users-table">
               <div className="admin-panel-head">
                 <h2 className="admin-panel-title" id="admin-users-title">
                   <Users size={18} color="var(--accent-color)" aria-hidden="true" />
@@ -1359,6 +1362,7 @@ export default function AdminDashboard() {
                 <select
                   id="admin-user-role"
                   className="admin-select"
+                  data-tour="admin-role-filter"
                   value={userRoleFilter}
                   onChange={e => { setUserRoleFilter(e.target.value); setUsersPage(1); }}
                 >
@@ -1660,7 +1664,7 @@ export default function AdminDashboard() {
           {/* Audit logs � server-side pagination, search, action + date-range
               filters, username join, and CSV/JSON export of the FULL filtered
               set (critique P1; GET /api/admin/audit-logs + /export). */}
-          <section className="admin-panel" aria-labelledby="admin-audit-title" aria-busy={auditLoading}>
+          <section className="admin-panel" aria-labelledby="admin-audit-title" aria-busy={auditLoading} data-tour="admin-audit-logs">
             <div className="admin-panel-head">
               <h2 className="admin-panel-title" id="admin-audit-title">
                 <Eye size={18} color="var(--warning)" aria-hidden="true" />

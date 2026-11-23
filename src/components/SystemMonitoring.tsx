@@ -14,6 +14,7 @@ import { useStrings, fill, plural, msg, formatDuration, formatAgo, type Msg, typ
 import LoadingOrb from './LoadingOrb';
 import DocumentDrawer from './DocumentDrawer';
 import ProcessingQueue, { type QueueData, type QueueTask } from './ProcessingQueue';
+import { usePageTour } from '../tour/usePageTour';
 
 interface HealthData {
   cpu: number;
@@ -343,6 +344,7 @@ export default function SystemMonitoring() {
   const [loading, setLoading] = useState(true);
   const [feedError, setFeedError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  usePageTour('monitoring', !loading && !!health);
 
   /* Live controls: pause clears every interval (WCAG 2.2.1/2.2.4 — auto-updating
      content the user can stop) and the stamp names the last successful update. */
@@ -775,7 +777,7 @@ export default function SystemMonitoring() {
           <button type="button" className="module-btn quiet" onClick={() => setPaused(p => !p)} aria-pressed={paused}>
             {paused ? <><Play size={13} aria-hidden="true" /> {t.monResume}</> : <><Pause size={13} aria-hidden="true" /> {t.monPause}</>}
           </button>
-          <button type="button" className="module-btn quiet" onClick={refreshNow} disabled={refreshing}>
+          <button type="button" className="module-btn quiet" data-tour="mon-reload" onClick={refreshNow} disabled={refreshing}>
             <RefreshCw size={13} className={refreshing ? 'admin-spin' : undefined} aria-hidden="true" /> {t.monReload}
           </button>
         </div>
@@ -789,7 +791,7 @@ export default function SystemMonitoring() {
       )}
 
       {/* ── HEALTH VERDICT — the authored answer, modules explain it below ── */}
-      <section className={`health-verdict level-${verdictLevel}`} aria-labelledby="verdict-title">
+      <section className={`health-verdict level-${verdictLevel}`} aria-labelledby="verdict-title" data-tour="mon-verdict">
         <span className="verdict-icon" aria-hidden="true">
           {verdictLevel === 'ok' ? <CheckCircle size={28} /> : verdictLevel === 'warn' ? <AlertTriangle size={28} /> : <ShieldAlert size={28} />}
         </span>
@@ -810,7 +812,7 @@ export default function SystemMonitoring() {
       <section className="monitoring-section" aria-label={t.monSecHealth}>
         <h2 className="section-title">{t.monSecHealth}</h2>
 
-        <div className="kpi-grid">
+        <div className="kpi-grid" data-tour="mon-kpis">
           <div className={`kpi-card level-${cpuLevel}`}>
             <div className="kpi-header">
               <div>

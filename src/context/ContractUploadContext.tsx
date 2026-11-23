@@ -30,10 +30,17 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const fileRefs = useRef<Map<string, { file: File; useOCR: boolean; notebookId?: string; party?: PartyChoice }>>(new Map());
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
-  const { addJob, updateJob, updateProgress, registerCancelHandler } = useJobStatus();
-  const queueRef = useRef<Array<{ id: string; filename: string; file: File; useOCR: boolean; notebookId?: string; party?: PartyChoice }>>([]);
-  const activeCountRef = useRef(0);
-  const MAX_CONCURRENT = 1;
+  const { addJob, updateJob, updateProgress, updateStages, setJobReportId, registerCancelHandler } = useJobStatus();
+  const uploadQueueRef = useRef<Array<{ id: string; filename: string; file: File; useOCR: boolean; notebookId?: string; party?: PartyChoice }>>([]);
+  const extractQueueRef = useRef<Array<{ id: string; filename: string; backendJobId: string; savedReportId: string }>>([]);
+  const analyzeQueueRef = useRef<Array<{ id: string; filename: string; backendJobId: string; savedReportId: string }>>([]);
+  const saveQueueRef = useRef<Array<{ id: string; filename: string; savedReportId: string; data: any }>>([]);
+
+  const activeWorkersRef = useRef(0);
+  const activeAnalyzeCountRef = useRef(0);
+  const MAX_WORKERS = 4;
+  const MAX_CONCURRENT_ANALYZE = 2;
+
   const refQueueRef = useRef<Array<{ id: string; filename: string; file: File; reportId: string; onSuccess?: () => void; replace?: boolean }>>([]);
   const refActiveRef = useRef(0);
 
@@ -79,110 +86,355 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => { listenersRef.current.delete(listener); };
   }, []);
 
-  const processNextInQueue = () => {
-    if (activeCountRef.current >= MAX_CONCURRENT || queueRef.current.length === 0) {
+  const removeFromAllQueues = (id: string) => {
+    uploadQueueRef.current = uploadQueueRef.current.filter(item => item.id !== id);
+    extractQueueRef.current = extractQueueRef.current.filter(item => item.id !== id);
+    analyzeQueueRef.current = analyzeQueueRef.current.filter(item => item.id !== id);
+    saveQueueRef.current = saveQueueRef.current.filter(item => item.id !== id);
+  };
+
+  /** 4-worker priority scheduler: Upload (frontline) -> Extract -> Analyze (cap 2) -> Save. */
+  const dispatchNextWorkers = () => {
+    while (activeWorkersRef.current < MAX_WORKERS) {
+      if (uploadQueueRef.current.length > 0) {
+        const next = uploadQueueRef.current.shift()!;
+        activeWorkersRef.current++;
+        runUploadStage(next.id, next.filename, next.file, next.useOCR, next.notebookId, next.party, () => {
+          activeWorkersRef.current--;
+          window.setTimeout(dispatchNextWorkers, 50);
+        });
+      } else if (extractQueueRef.current.length > 0) {
+        const next = extractQueueRef.current.shift()!;
+        activeWorkersRef.current++;
+        runExtractStage(next.id, next.filename, next.backendJobId, next.savedReportId, () => {
+          activeWorkersRef.current--;
+          window.setTimeout(dispatchNextWorkers, 50);
+        });
+      } else if (analyzeQueueRef.current.length > 0 && activeAnalyzeCountRef.current < MAX_CONCURRENT_ANALYZE) {
+        const next = analyzeQueueRef.current.shift()!;
+        activeWorkersRef.current++;
+        activeAnalyzeCountRef.current++;
+        runAnalyzeStage(next.id, next.filename, next.backendJobId, next.savedReportId, () => {
+          activeAnalyzeCountRef.current--;
+          activeWorkersRef.current--;
+          window.setTimeout(dispatchNextWorkers, 50);
+        });
+      } else if (saveQueueRef.current.length > 0) {
+        const next = saveQueueRef.current.shift()!;
+        activeWorkersRef.current++;
+        runSaveStage(next.id, next.filename, next.savedReportId, next.data, () => {
+          activeWorkersRef.current--;
+          window.setTimeout(dispatchNextWorkers, 50);
+        });
+      } else {
+        break;
+      }
+    }
+  };
+
+  const handleJobFailure = (id: string, filename: string, err: unknown) => {
+    if (isAbortError(err) || (err instanceof LocalizedError && 'key' in err.msg && err.msg.key === 'pqToastCancelled')) {
+      const cancelJobRecord: UploadJob = { id, filename, status: 'error', error: { key: 'pqToastCancelled' } };
+      setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...cancelJobRecord } : j)));
+      updateJob(id, 'failed');
+      listenersRef.current.forEach(listener => listener(cancelJobRecord));
       return;
     }
-    const next = queueRef.current.shift();
-    if (!next) return;
 
-    activeCountRef.current++;
-    runJob(next.id, next.filename, next.file, next.useOCR, next.notebookId, next.party, () => {
-      activeCountRef.current--;
-      window.setTimeout(processNextInQueue, 500);
+    const reason: Msg = err instanceof LocalizedError ? err.msg : { key: 'errSystem' };
+    const errJob: UploadJob = { id, filename, status: 'error', error: reason };
+    setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...errJob } : j)));
+    updateJob(id, 'failed');
+    listenersRef.current.forEach(listener => listener(errJob));
+  };
+
+  const registerBackendCancel = (id: string, controller: AbortController, backendJobId?: string) => {
+    registerCancelHandler?.(id, () => {
+      controller.abort();
+      removeFromAllQueues(id);
+      fileRefs.current.delete(id);
+      if (backendJobId) {
+        api.post(`/api/check-compliance/cancel/${backendJobId}`).catch(() => { });
+      }
+      setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
     });
   };
 
-  /** The analyze → save pipeline for one job id. The job record must already
-      exist in state (startUpload/retryJob put it there as 'processing').
-      notebookId: set when the upload was started inside a notebook so the
-      new document JOINS that notebook's document list (grouped notebooks).
-      party: whose side the plus/minus scoring is for; defaults to the first
-      party so an upload from an older caller still works. */
-  const runJob = (
+  const pollStageUntil = async (
+    id: string,
+    backendJobId: string,
+    targetStatuses: string[],
+    controller: AbortController
+  ): Promise<any> => {
+    while (!controller.signal.aborted) {
+      const statusRes = await api.get(`/api/check-compliance/status/${backendJobId}`, {
+        signal: controller.signal,
+      }).catch((e) => {
+        if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
+        throw new LocalizedError(apiErrorMsg(e, 'errProcessDoc'));
+      });
+
+      const payload = statusRes.data;
+      const st = payload?.stages;
+      const extPct = st?.extract?.progress ?? 0;
+      const extStatus = st?.extract?.status ?? 'idle';
+      const extLabel = st?.extract?.label ?? 'Mengekstrak dokumen...';
+      const anaPct = st?.analyze?.progress ?? 0;
+      const anaStatus = st?.analyze?.status ?? 'idle';
+      const anaLabel = st?.analyze?.label ?? 'Menganalisis regulasi...';
+
+      const activeLabel = anaStatus === 'active' ? anaLabel : extLabel;
+      const overall = 25 + Math.round((extPct * 0.25) + (anaPct * 0.40));
+
+      updateStages(
+        id,
+        {
+          upload: { progress: 100, label: 'Terunggah', status: 'done' },
+          extract: { progress: extPct, label: extLabel, status: extStatus },
+          analyze: { progress: anaPct, label: anaLabel, status: anaStatus },
+        },
+        overall,
+        activeLabel
+      );
+
+      if (targetStatuses.includes(payload.status)) {
+        return payload;
+      }
+      if (payload.status === 'cancelled') {
+        throw new LocalizedError({ key: 'pqToastCancelled' });
+      }
+      if (payload.status === 'failed') {
+        throw new LocalizedError(payload.error ? { text: payload.error } : { key: 'errProcessDoc' });
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(resolve, 900);
+        controller.signal.addEventListener('abort', () => {
+          window.clearTimeout(timer);
+          reject(new LocalizedError({ key: 'pqToastCancelled' }));
+        }, { once: true });
+      });
+    }
+    throw new LocalizedError({ key: 'pqToastCancelled' });
+  };
+
+  /** Stage 1 (Upload Worker - Highest Priority): uploads file to /start,
+      immediately creates the pending compliance_history row + attaches raw file
+      so the document is accessible right away, then queues Extract. */
+  const runUploadStage = (
     id: string,
     filename: string,
     file: File,
     useOCR: boolean,
     notebookId?: string,
     party?: PartyChoice,
-    onFinished?: () => void
+    onDone?: () => void
   ) => {
     (async () => {
       const controller = new AbortController();
       abortControllersRef.current.set(id, controller);
-      let progressTimer: number | null = null;
 
       try {
-        // Register cancellation callback in JobStatusContext
-        registerCancelHandler?.(id, () => {
-          controller.abort();
-          queueRef.current = queueRef.current.filter(item => item.id !== id);
-          fileRefs.current.delete(id);
-          setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
-        });
+        registerBackendCancel(id, controller);
 
-        let currentProgress = 15;
-        updateProgress?.(id, currentProgress, 'Mengunggah & memproses dokumen...');
-
-        // Start progressive multi-stage simulation timer immediately
-        progressTimer = window.setInterval(() => {
-          if (currentProgress < 92) {
-            const inc = currentProgress < 40 ? 4 : currentProgress < 70 ? 3 : 1;
-            currentProgress = Math.min(92, currentProgress + inc);
-            let stageDesc = 'Mengekstrak teks & pasal...';
-            if (currentProgress >= 35) stageDesc = 'Identifikasi struktur pasal...';
-            if (currentProgress >= 60) stageDesc = 'Validasi regulasi OJK & BI...';
-            if (currentProgress >= 80) stageDesc = 'Menyusun laporan kepatuhan...';
-            updateProgress?.(id, currentProgress, stageDesc);
-          }
-        }, 900);
+        updateStages(id, {
+          upload: { progress: 5, label: 'Mengunggah dokumen...', status: 'active' },
+        }, 2, 'Mengunggah dokumen...');
 
         const formData = new FormData();
         formData.append('file', file);
         formData.append('use_ocr', useOCR.toString());
         if (notebookId) formData.append('report_id', notebookId);
-        // Whose side the per-clause plus/minus is scored for. Position only:
-        // the literal party names are resolved server-side after the metadata
-        // pass (see check_compliance).
         formData.append('pihak_kita', party?.pihak ?? 'pertama');
         if (party?.peran) formData.append('peran_kita', party.peran);
 
-        // Upload with live byte-progress tracking & abort signal
-        const response = await api.post('/api/check-compliance', formData, {
+        const startRes = await api.post('/api/check-compliance/start', formData, {
           signal: controller.signal,
           onUploadProgress: (progressEvent) => {
             if (progressEvent.total) {
-              const uploadPct = Math.min(30, Math.round((progressEvent.loaded * 30) / progressEvent.total));
-              if (uploadPct > currentProgress) {
-                currentProgress = uploadPct;
-                updateProgress?.(id, currentProgress, 'Mengunggah file dokumen...');
-              }
+              const pct = Math.min(90, Math.round((progressEvent.loaded * 90) / progressEvent.total));
+              updateStages(
+                id,
+                { upload: { progress: pct, label: 'Mengunggah dokumen...', status: 'active' } },
+                Math.round(pct * 0.25),
+                'Mengunggah dokumen...'
+              );
             }
           },
         }).catch((e) => {
-          if (progressTimer) {
-            window.clearInterval(progressTimer);
-            progressTimer = null;
-          }
-          if (isAbortError(e)) {
-            throw new LocalizedError({ key: 'pqToastCancelled' });
-          }
+          if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
           throw new LocalizedError(apiErrorMsg(e, 'errProcessDoc'));
         });
 
-        if (progressTimer) {
-          window.clearInterval(progressTimer);
-          progressTimer = null;
+        const backendJobId = startRes?.data?.job_id as string | undefined;
+        if (!backendJobId) {
+          throw new LocalizedError({ key: 'errProcessDoc' });
         }
-        updateProgress?.(id, 95, 'Menyimpan riwayat analisis...');
 
-        const data = response.data;
+        // Create pending compliance_history record + attach raw file immediately
+        // so the user can view/preview the uploaded document before analysis finishes.
+        const saved = await api.post('/api/compliance-history', {
+          filename,
+          company_name: null,
+          expiration_date: null,
+          results: {},
+          notebook_id: notebookId ?? null,
+        }, { signal: controller.signal }).catch((e) => {
+          if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
+          throw new LocalizedError({ key: isHttpError(e) ? 'errSaveAnalysis' : 'errNetwork' });
+        });
+
+        const savedReportId = saved?.data?.report_id as string;
+        if (savedReportId) {
+          const fileForm = new FormData();
+          fileForm.append('file', file);
+          await api.post(`/api/compliance-history/${savedReportId}/file`, fileForm, { signal: controller.signal })
+            .catch(() => { /* non-fatal */ });
+          setJobReportId(id, savedReportId);
+          setJobs(prev => prev.map(j => (j.id === id ? { ...j, reportId: savedReportId } : j)));
+          listenersRef.current.forEach(listener =>
+            listener({ id, filename, status: 'processing', reportId: savedReportId })
+          );
+        }
+
+        updateStages(
+          id,
+          {
+            upload: { progress: 100, label: 'Terunggah', status: 'done' },
+            extract: { progress: 0, label: 'Menunggu ekstraksi...', status: 'idle' },
+          },
+          25,
+          'Terunggah, menunggu ekstraksi...'
+        );
+
+        abortControllersRef.current.delete(id);
+        extractQueueRef.current.push({ id, filename, backendJobId, savedReportId });
+      } catch (err) {
+        abortControllersRef.current.delete(id);
+        handleJobFailure(id, filename, err);
+      } finally {
+        onDone?.();
+      }
+    })();
+  };
+
+  /** Stage 2 (Extract Worker): runs Pass 0-1 on backend, then queues Analyze. */
+  const runExtractStage = (
+    id: string,
+    filename: string,
+    backendJobId: string,
+    savedReportId: string,
+    onDone?: () => void
+  ) => {
+    (async () => {
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+
+      try {
+        registerBackendCancel(id, controller, backendJobId);
+        await api.post(`/api/check-compliance/extract/${backendJobId}`, null, {
+          signal: controller.signal,
+        }).catch((e) => {
+          if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
+          throw new LocalizedError(apiErrorMsg(e, 'errProcessDoc'));
+        });
+
+        await pollStageUntil(id, backendJobId, ['extracted', 'completed'], controller);
+
+        updateStages(
+          id,
+          {
+            extract: { progress: 100, label: 'Ekstraksi selesai', status: 'done' },
+            analyze: { progress: 0, label: 'Menunggu analisis...', status: 'idle' },
+          },
+          50,
+          'Ekstraksi selesai, menunggu analisis...'
+        );
+
+        abortControllersRef.current.delete(id);
+        analyzeQueueRef.current.push({ id, filename, backendJobId, savedReportId });
+      } catch (err) {
+        abortControllersRef.current.delete(id);
+        handleJobFailure(id, filename, err);
+      } finally {
+        onDone?.();
+      }
+    })();
+  };
+
+  /** Stage 3 (Analyze Worker - capped at 2): runs Pass 2-4 on backend, then queues Save. */
+  const runAnalyzeStage = (
+    id: string,
+    filename: string,
+    backendJobId: string,
+    savedReportId: string,
+    onDone?: () => void
+  ) => {
+    (async () => {
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+
+      try {
+        registerBackendCancel(id, controller, backendJobId);
+        await api.post(`/api/check-compliance/analyze/${backendJobId}`, null, {
+          signal: controller.signal,
+        }).catch((e) => {
+          if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
+          throw new LocalizedError(apiErrorMsg(e, 'errProcessDoc'));
+        });
+
+        const completed = await pollStageUntil(id, backendJobId, ['completed'], controller);
+        const data = completed.result;
+        if (!data) {
+          throw new LocalizedError({ key: 'errProcessDoc' });
+        }
+
+        updateStages(
+          id,
+          {
+            analyze: { progress: 100, label: 'Analisis selesai', status: 'done' },
+            save: { progress: 0, label: 'Menunggu simpan...', status: 'idle' },
+          },
+          90,
+          'Menunggu penyimpanan...'
+        );
+
+        abortControllersRef.current.delete(id);
+        saveQueueRef.current.push({ id, filename, savedReportId, data });
+      } catch (err) {
+        abortControllersRef.current.delete(id);
+        handleJobFailure(id, filename, err);
+      } finally {
+        onDone?.();
+      }
+    })();
+  };
+
+  /** Stage 4 (Save Worker): attaches final analysis results to the existing history row. */
+  const runSaveStage = (
+    id: string,
+    filename: string,
+    savedReportId: string,
+    data: any,
+    onDone?: () => void
+  ) => {
+    (async () => {
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+
+      try {
+        registerBackendCancel(id, controller);
+        updateStages(
+          id,
+          { save: { progress: 40, label: 'Menyimpan analisis...', status: 'active' } },
+          95,
+          'Menyimpan hasil analisis...'
+        );
+
         const results = data.report;
         const summary = data.summary || null;
 
-        const saved = await api.post('/api/compliance-history', {
-          filename,
+        await api.put(`/api/compliance-history/${savedReportId}/analysis`, {
           company_name: summary?.pihak_pertama && summary?.pihak_kedua
             ? `${summary.pihak_pertama} & ${summary.pihak_kedua}`
             : summary?.pihak_pertama || summary?.pihak_kedua || null,
@@ -200,51 +452,29 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? { translation_discrepancies: data.translation_discrepancies }
               : {}),
           },
-          notebook_id: notebookId ?? null,
         }, { signal: controller.signal }).catch((e) => {
           if (isAbortError(e)) throw new LocalizedError({ key: 'pqToastCancelled' });
           throw new LocalizedError({ key: isHttpError(e) ? 'errSaveAnalysis' : 'errNetwork' });
         });
 
-        const savedReportId = saved?.data?.report_id;
-        if (savedReportId) {
-          const fileForm = new FormData();
-          fileForm.append('file', file);
-          await api.post(`/api/compliance-history/${savedReportId}/file`, fileForm, { signal: controller.signal })
-            .catch(() => { /* non-fatal: preview falls back to summary card */ });
-        }
-
         const doneJob: UploadJob = { id, filename, status: 'done', error: undefined, reportId: savedReportId };
         fileRefs.current.delete(id);
         abortControllersRef.current.delete(id);
         setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...doneJob } : j)));
-        // Handled cleanly by FloatingUploadInspector completion badge
-        updateProgress(id, 100, 'Analisis selesai');
+        updateStages(
+          id,
+          { save: { progress: 100, label: 'Tersimpan', status: 'done' } },
+          100,
+          'Analisis selesai'
+        );
         updateJob(id, 'completed');
         listenersRef.current.forEach(listener => listener(doneJob));
       } catch (err) {
-        if (progressTimer) window.clearInterval(progressTimer);
         abortControllersRef.current.delete(id);
-
-        // Cancellation handling: quiet status update, no alarming red toast
-        if (isAbortError(err) || (err instanceof LocalizedError && 'key' in err.msg && err.msg.key === 'pqToastCancelled')) {
-          const cancelJobRecord: UploadJob = { id, filename, status: 'error', error: { key: 'pqToastCancelled' } };
-          setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...cancelJobRecord } : j)));
-          updateJob(id, 'failed');
-          listenersRef.current.forEach(listener => listener(cancelJobRecord));
-          return;
-        }
-
-        // Persist the reason as a Msg so the failure re-renders in the active language.
-        const reason: Msg = err instanceof LocalizedError ? err.msg : { key: 'errSystem' };
-        const errJob: UploadJob = { id, filename, status: 'error', error: reason };
-        setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...errJob } : j)));
-        updateJob(id, 'failed');
-        listenersRef.current.forEach(listener => listener(errJob));
+        handleJobFailure(id, filename, err);
       } finally {
-        if (progressTimer) window.clearInterval(progressTimer);
         abortControllersRef.current.delete(id);
-        onFinished?.();
+        onDone?.();
       }
     })();
   };
@@ -262,41 +492,39 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const filename = file.name;
       fileRefs.current.set(id, { file, useOCR, notebookId, party });
       newJobs.push({ id, filename, status: 'processing' as const, createdAt: Date.now() });
-      addJob(id, 'uploading', filename, 'contract', 10, 'Menunggu antrean...');
+      addJob(id, 'uploading', filename, 'contract', 0, 'Menunggu antrean...');
       registerCancelHandler?.(id, () => {
-        queueRef.current = queueRef.current.filter(item => item.id !== id);
+        removeFromAllQueues(id);
         fileRefs.current.delete(id);
         setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
       });
-      queueRef.current.push({ id, filename, file, useOCR, notebookId, party });
+      uploadQueueRef.current.push({ id, filename, file, useOCR, notebookId, party });
     });
 
     setJobs(prev => [...prev, ...newJobs].slice(-MAX_JOBS));
 
-    processNextInQueue();
+    dispatchNextWorkers();
   };
 
   const retryJob = (id: string) => {
     const ref = fileRefs.current.get(id);
     const job = jobs.find(j => j.id === id);
     if (!ref || !job) {
-      // Restored from storage after a reload — the File is gone for good.
       pushToast('error', {
         key: 'ucFileGone',
         params: { filename: job?.filename ?? { key: 'ucFileGoneName' } },
       }, 12000);
       return;
     }
-    // Spread preserves createdAt; error: undefined clears the failure message.
     setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'processing' as const, error: undefined } : j)));
-    addJob(id, 'uploading', job.filename, 'contract', 10, 'Menunggu antrean...');
+    addJob(id, 'uploading', job.filename, 'contract', 0, 'Menunggu antrean...');
     registerCancelHandler?.(id, () => {
-      queueRef.current = queueRef.current.filter(item => item.id !== id);
+      removeFromAllQueues(id);
       fileRefs.current.delete(id);
       setJobs(prev => prev.map(j => (j.id === id ? { ...j, status: 'error', error: { key: 'pqToastCancelled' } } : j)));
     });
-    queueRef.current.push({ id, filename: job.filename, file: ref.file, useOCR: ref.useOCR, notebookId: ref.notebookId, party: ref.party });
-    processNextInQueue();
+    uploadQueueRef.current.push({ id, filename: job.filename, file: ref.file, useOCR: ref.useOCR, notebookId: ref.notebookId, party: ref.party });
+    dispatchNextWorkers();
   };
 
   const clearJobs = () => {
@@ -307,7 +535,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const processNextReferenceInQueue = () => {
-    if (refActiveRef.current >= MAX_CONCURRENT || refQueueRef.current.length === 0) {
+    if (refActiveRef.current >= 1 || refQueueRef.current.length === 0) {
       return;
     }
     const next = refQueueRef.current.shift();

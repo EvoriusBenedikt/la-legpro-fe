@@ -18,6 +18,7 @@ import { useDateFormatters } from '../format';
 import { useStrings, msg, fill, statusLabel, STRINGS, getLocale, LocalizedError, type Msg, type StringKey } from '../i18n';
 import { apiErrorMsg } from '../apiErrors';
 import { useScraperRun } from '../hooks/useScraperRun';
+import { usePageTour } from '../tour/usePageTour';
 import { ALL_CATEGORY_CODES } from './ScraperConfig';
 
 interface OJKDocument {
@@ -172,6 +173,7 @@ export default function LegalRepository() {
   const [pendingDocs, setPendingDocs] = useState<OJKDocument[]>([]);
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [isLoading, setIsLoading] = useState(true);
+  usePageTour('repository', !isLoading);
   const [isUploading, setIsUploading] = useState(false);
   // Upload progress is structured data (counts), rendered through the
   // dictionary — the old string state was matched with .includes('berhasil').
@@ -1089,7 +1091,7 @@ export default function LegalRepository() {
           </div>
           <p>{t.repoHeroSub}</p>
           {!selectedHistoryDoc && (
-            <div className="search-bar hero-search">
+            <div className="search-bar hero-search" data-tour="repo-search">
               <Search size={20} className="search-icon" />
               <label htmlFor="repo-search" className="visually-hidden">{t.repoSearchLabel}</label>
               <input
@@ -1325,11 +1327,12 @@ export default function LegalRepository() {
       ) : (
         <>
           {/* Tabs */}
-          <div className="repo-tabs">
+          <div className="repo-tabs" data-tour="repo-tabs">
         {tabs.map(tab => (
           <button
             key={tab.id}
             className={`repo-tab ${activeTab === tab.id ? 'active' : ''}`}
+            data-tour={tab.id === 'pending' ? 'repo-pending-tab' : undefined}
             onClick={() => { setActiveTab(tab.id); setSearch(''); }}
           >
             {tab.icon}
@@ -1788,7 +1791,7 @@ export default function LegalRepository() {
               </div>
             ))}
             
-            {activeTab === 'regulations' || activeTab === 'internal' ? pagedDocs.map((doc) => (
+            {activeTab === 'regulations' || activeTab === 'internal' ? pagedDocs.map((doc, docIdx) => (
               <div key={doc.id} className={`document-card ${activeTab === 'internal' ? 'internal-card' : ''}`}>
                 <div className="doc-card-head">
                   <div className={`doc-type-badge ${activeTab === 'internal' ? 'internal-badge' : ''}`}>
@@ -1860,6 +1863,7 @@ export default function LegalRepository() {
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     className="analyze-btn"
+                    data-tour={docIdx === 0 ? 'repo-first-doc' : undefined}
                     onClick={() => setSelectedDoc(doc)}
                     style={{ flex: 1 }}
                   >

@@ -10,6 +10,7 @@ import { useNavCounts } from '../hooks/useNavCounts';
 import SettingsDialog from './SettingsDialog';
 import HelpDialog from './HelpDialog';
 import NotificationDock from './NotificationDock';
+import { useOptionalTour } from '../tour/tourContext';
 
 interface SidebarProps {
   /** Mobile: off-canvas drawer open state */
@@ -53,6 +54,8 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
   useEffect(() => {
     localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
   }, [collapsed]);
+  const tour = useOptionalTour();
+  const effectiveCollapsed = collapsed && tour?.activeTourId !== 'shell';
 
   const [query, setQuery] = useState('');
   const [repoOpen, setRepoOpen] = useState(true);
@@ -97,7 +100,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
      child would leave the rail with no highlight at all — the parent
      inherits it there (sb-active + aria-current="true"; the hidden
      child keeps aria-current="page" but is out of the a11y tree). */
-  const railMode = collapsed && !mobileOpen;
+  const railMode = effectiveCollapsed && !mobileOpen;
 
   /* Roving keyboard navigation: ArrowUp/Down walk the visible rows,
      Home/End jump to the ends. Enter/Space stay native (rows are real
@@ -132,6 +135,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
         className={`sb-row${child ? ' sb-row--child' : ''}${active ? ' sb-active' : ''}`}
         aria-current={own ? 'page' : active ? 'true' : undefined}
         data-tip={label}
+        data-tour={`nav-${item.id}`}
         onClick={onClose}
       >
         {Icon && <Icon size={20} className="sb-icon" aria-hidden="true" />}
@@ -148,7 +152,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
       )}
       <aside
         id="app-sidebar"
-        className={`sidebar${collapsed ? ' sidebar--collapsed' : ''}${mobileOpen ? ' open' : ''}`}
+        className={`sidebar${effectiveCollapsed ? ' sidebar--collapsed' : ''}${mobileOpen ? ' open' : ''}`}
       >
         <div className="sb-header">
           <span className="sb-mark" aria-hidden="true">
@@ -161,12 +165,13 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
           <button
             type="button"
             className="sb-toggle"
+            data-tour="sidebar-toggle"
             onClick={() => setCollapsed((c) => !c)}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? t.sbExpand : t.sbCollapse}
-            title={collapsed ? t.sbExpand : t.sbCollapse}
+            aria-expanded={!effectiveCollapsed}
+            aria-label={effectiveCollapsed ? t.sbExpand : t.sbCollapse}
+            title={effectiveCollapsed ? t.sbExpand : t.sbCollapse}
           >
-            {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+            {effectiveCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
           </button>
         </div>
 
@@ -203,6 +208,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
                 aria-controls="sb-repo"
                 onClick={() => setRepoOpen((o) => !o)}
                 data-tip={t[content.parent.labelKey]}
+                data-tour="nav-repository"
               >
                 {content.parent.icon && <content.parent.icon size={20} className="sb-icon" aria-hidden="true" />}
                 <span className="sb-label">{t[content.parent.labelKey]}</span>

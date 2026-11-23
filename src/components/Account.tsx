@@ -14,6 +14,7 @@ import { useDateFormatters } from '../format';
 import { useStrings, msg, type Msg } from '../i18n';
 import { getSettings, setSetting, type Locale } from '../settings';
 import useAppearance from '../useAppearance';
+import { usePageTour } from '../tour/usePageTour';
 import './Account.css';
 
 interface AccountUser {
@@ -92,6 +93,7 @@ export default function Account() {
   const [pwError, setPwError] = useState<Msg | null>(null);
   const [pwSuccess, setPwSuccess] = useState(false);
   const [pwLoading, setPwLoading] = useState(false);
+  usePageTour('account', true);
 
   // Logout all devices confirmation
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
@@ -298,7 +300,7 @@ export default function Account() {
 
       <div className="acct-grid">
         {/* Left Profile & Activity Card */}
-        <aside className="acct-card acct-profile-card">
+        <aside className="acct-card acct-profile-card" data-tour="acct-profile-card">
           <div
             className="acct-avatar"
             style={{
@@ -391,6 +393,7 @@ export default function Account() {
               role="tab"
               aria-selected={activeTab === 'preferences'}
               className={`acct-tab${activeTab === 'preferences' ? ' active' : ''}`}
+              data-tour="acct-tab-preferences"
               onClick={() => setActiveTab('preferences')}
             >
               <SlidersHorizontal size={15} aria-hidden="true" />
@@ -401,6 +404,7 @@ export default function Account() {
               role="tab"
               aria-selected={activeTab === 'security'}
               className={`acct-tab${activeTab === 'security' ? ' active' : ''}`}
+              data-tour="acct-tab-security"
               onClick={() => setActiveTab('security')}
             >
               <Key size={15} aria-hidden="true" />
@@ -410,7 +414,7 @@ export default function Account() {
 
           {activeTab === 'general' && (
             <>
-              <div className="acct-card">
+              <div className="acct-card" data-tour="acct-profile-form">
                 <h3 className="acct-section-title">
                   <ShieldCheck size={18} style={{ color: 'var(--accent-color)' }} aria-hidden="true" />
                   {t.acctProfile}

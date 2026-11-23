@@ -4,6 +4,7 @@ import api, { isHttpError } from '../services/api';
 import { apiErrorMsg } from '../apiErrors';
 import { useStrings, fill, msg, type Msg, type StringKey } from '../i18n';
 import LoadingOrb from './LoadingOrb';
+import { usePageTour } from '../tour/usePageTour';
 
 interface ScraperSource {
   source_key: string;
@@ -105,6 +106,7 @@ const retryable = (e: unknown): boolean => !isHttpError(e) || e.response.status 
 export default function ScraperConfig() {
   const t = useStrings();
   const [state, setState] = useState<LoadState>('loading');
+  usePageTour('scraping', state === 'ready');
   const [sources, setSources] = useState<ScraperSource[]>([]);
   const [coverage, setCoverage] = useState<CategoryCoverage[]>([]);
   const [bulkStatus, setBulkStatus] = useState<BulkQueueStatus | null>(null);
@@ -334,6 +336,7 @@ export default function ScraperConfig() {
           <button
             type="button"
             className="btn btn-secondary"
+            data-tour="scr-dry-run"
             disabled={runningKey !== null || !anyActive}
             onClick={() => { void runScrape({ dryRun: true }); }}
           >
@@ -351,7 +354,7 @@ export default function ScraperConfig() {
       </div>
 
       {/* Universal 14-Category Bulk Seeder Card */}
-      <section style={{ marginBottom: 18, padding: 14, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
+      <section data-tour="scr-categories" style={{ marginBottom: 18, padding: 14, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.92rem' }}>
@@ -563,14 +566,18 @@ export default function ScraperConfig() {
         </div>
       )}
 
-      {GROUP_ORDER.map((group) => {
+      {GROUP_ORDER.map((group, groupIdx) => {
         const items = filteredByGroup.get(group) ?? [];
         if (items.length === 0) return null;
         const activeCount = items.filter((s) => s.enabled).length;
         const allEnabled = activeCount === items.length;
 
         return (
-          <section key={group} style={{ marginBottom: 18, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-card)', overflow: 'hidden' }}>
+          <section
+            key={group}
+            data-tour={groupIdx === 0 ? 'scr-sources' : undefined}
+            style={{ marginBottom: 18, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-card)', overflow: 'hidden' }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'var(--bg-element)', borderBottom: '1px solid var(--border-color)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <strong style={{ fontSize: '0.88rem' }}>{groupLabel(group)}</strong>

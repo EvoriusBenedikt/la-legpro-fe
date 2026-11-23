@@ -16,6 +16,7 @@
     "border-beam": "^1.4.1",
     "bot-avatars": "^0.1.2",
     "docx-preview": "^0.4.1",
+    "driver.js": "^1.14.0",
     "highcharts": "13.1.1",
     "highcharts-react-official": "3.2.3",
     "html-to-image": "^1.11.13",

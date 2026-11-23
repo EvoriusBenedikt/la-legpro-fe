@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import {
   Settings, X, ChevronRight, Palette, SunMoon, SlidersHorizontal,
   MessagesSquare, Sun, Moon, Monitor, Type, Languages,
   CalendarDays, Settings2, Database, Download, Upload, RotateCcw, History, BookOpen,
+  CircleHelp, Compass,
 } from 'lucide-react';
 import { botAvatarTypes, type BotAvatarType } from 'bot-avatars';
 import { FlagId, FlagUs } from './LangFlags';
@@ -18,7 +20,10 @@ import {
 import { countPrunableJobs } from '../uploadJobs';
 import { formatDateTimeWith } from '../format';
 import { useStrings, fill, type StringKey } from '../i18n';
+import { useAuth } from '../hooks/useAuth';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useOptionalTour } from '../tour/tourContext';
+import { hasTour, pageTourIdFor } from '../tour/tours';
 import BotIdentity from './BotIdentity';
 
 /**
@@ -817,13 +822,65 @@ function ScraperConfigSection() {
   );
 }
 
+function TutorialSection({ onClose }: { onClose?: () => void }) {
+  const t = useStrings();
+  const { user } = useAuth();
+  const location = useLocation();
+  const tour = useOptionalTour();
+
+  const pageTourId = pageTourIdFor(location.pathname, user?.role || '');
+  const canTourPage = Boolean(pageTourId && hasTour(pageTourId));
+
+  return (
+    <div className="settings-section">
+      <Row id="set-tour-replay" title={t.tourReplayTitle} desc={t.tourReplayDesc}>
+        {({ describedBy }) => (
+          <button
+            type="button"
+            className="settings-link-btn settings-action-btn"
+            aria-describedby={describedBy}
+            disabled={!tour}
+            onClick={() => {
+              onClose?.();
+              tour?.restartAll();
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" /> {t.tourReplayBtn}
+          </button>
+        )}
+      </Row>
+      <Row
+        id="set-tour-page"
+        title={t.tourPageTitle}
+        desc={canTourPage ? t.tourPageDesc : t.tourPageUnavailable}
+      >
+        {({ describedBy }) => (
+          <button
+            type="button"
+            className="settings-link-btn settings-action-btn"
+            aria-describedby={describedBy}
+            disabled={!tour || !canTourPage}
+            onClick={() => {
+              if (!pageTourId || !canTourPage) return;
+              onClose?.();
+              tour?.startTour(pageTourId, { force: true });
+            }}
+          >
+            <Compass size={14} aria-hidden="true" /> {t.tourPageBtn}
+          </button>
+        )}
+      </Row>
+    </div>
+  );
+}
+
 /* ---------- registry ---------- */
 
 interface SectionDef {
   id: string;
   label: string;
   icon: Icon;
-  Component: () => ReactNode;
+  Component: (props: { onClose?: () => void }) => ReactNode;
 }
 
 interface CategoryDef {
@@ -881,6 +938,14 @@ function buildCategories(t: Record<StringKey, string>): CategoryDef[] {
       sections: [
         { id: 'legal-repository-docs', label: t.navRepository, icon: BookOpen, Component: LegalRepositorySection },
         { id: 'legal-repository-scraper', label: t.scrTitle, icon: Database, Component: ScraperConfigSection },
+      ],
+    },
+    {
+      id: 'tutorial',
+      label: t.catTutorial,
+      icon: CircleHelp,
+      sections: [
+        { id: 'tutorial-guide', label: t.secTutorial, icon: CircleHelp, Component: TutorialSection },
       ],
     },
   ];
@@ -950,6 +1015,7 @@ export default function SettingsDialog({
           aria-label={t.settings}
           title={t.settings}
           aria-haspopup="dialog"
+          data-tour="nav-settings"
         >
           <Settings size={18} />
         </button>
@@ -961,6 +1027,7 @@ export default function SettingsDialog({
           aria-label={t.settings}
           title={t.settings}
           aria-haspopup="dialog"
+          data-tour="nav-settings"
         >
           <Settings size={17} aria-hidden="true" />
         </button>
@@ -969,6 +1036,7 @@ export default function SettingsDialog({
           className="sb-row sb-row--footer"
           onClick={() => setOpen(true)}
           data-tip={triggerLabel ?? t.settings}
+          data-tour="nav-settings"
           aria-haspopup="dialog"
         >
           <Settings size={20} className="sb-icon" />
@@ -1059,7 +1127,7 @@ export default function SettingsDialog({
                     {section.label}
                   </span>
                 </nav>
-                <SectionComp />
+                <SectionComp onClose={() => setOpen(false)} />
               </div>
 
               {/* Close is the last DOM/tab stop (critique P2·5): nav →

@@ -21,6 +21,13 @@ import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { recordWorkspaceAccess } from '../services/recentWorkspaces';
 import { apiErrorMsg } from '../apiErrors';
+import {
+  DEMO_CONTRACT_DETAIL,
+  DEMO_CONTRACT_ID,
+  DEMO_NOTEBOOK_DOC_ITEM,
+  isTourDemoId,
+} from '../tour/demoData';
+import { usePageTour } from '../tour/usePageTour';
 import './PenggunaNotebook.css';
 
 /* FEAT phase-2b (2026-10-24): pengguna-only notebook detail page — the
@@ -66,6 +73,7 @@ interface NotebookDocItem {
   company_name: string | null;
   created_at: string;
   review_status?: ReviewStatus;
+  analysis_status?: 'analyzing' | 'completed';
   notification_state?: DocNotificationState | null;
   is_muted?: boolean;
 }
@@ -154,6 +162,10 @@ export default function PenggunaNotebook() {
   } | null>(null);
 
   const handleStatusChange = async (doc: NotebookDocItem, newStatus: ReviewStatus) => {
+    if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+      return;
+    }
     setDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, review_status: newStatus } : d)));
     if (detail && detail.id === doc.id) {
       setDetail((prev) => (prev ? { ...prev, review_status: newStatus } : null));
@@ -171,6 +183,10 @@ export default function PenggunaNotebook() {
   };
 
   const handleDownloadOriginal = async (doc: NotebookDocItem) => {
+    if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+      return;
+    }
     try {
       notify('info', `Mengambil berkas asli ${doc.filename}...`, 2000);
       const res = await api.get(`/api/compliance-history/${doc.id}/file`);
@@ -411,7 +427,9 @@ export default function PenggunaNotebook() {
      document). The selected row drives the right-column preview below. */
   useEffect(() => {
     if (!reportId) return;
-    recordWorkspaceAccess(reportId);
+    if (!isTourDemoId(reportId)) {
+      recordWorkspaceAccess(reportId);
+    }
     let cancelled = false;
     (async () => {
       // Entering a (different) notebook: drop the previous notebook's detail
@@ -422,6 +440,19 @@ export default function PenggunaNotebook() {
       setNbName(null);
       setNbDesc(null);
       setNotebookIcon('folder');
+      if (isTourDemoId(reportId)) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setDocs([DEMO_NOTEBOOK_DOC_ITEM]);
+          setNbName(DEMO_CONTRACT_DETAIL.notebook_name);
+          setNbDesc(null);
+          setNotebookIcon('handshake');
+          setSelectedId(DEMO_CONTRACT_ID);
+          setDetail(DEMO_CONTRACT_DETAIL);
+          setFirstLoadDone(true);
+        }
+        return;
+      }
       try {
         const res = await api.get(`/api/compliance-history/${reportId}/documents`);
         if (!cancelled) {
@@ -457,7 +488,7 @@ export default function PenggunaNotebook() {
      and the right panel dims (nb-insight--switching) until the new one
      lands, so row switching feels in-place. */
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selectedId || isTourDemoId(selectedId) || isTourDemoId(reportId)) return;
     let cancelled = false;
     (async () => {
       try {
@@ -498,7 +529,16 @@ export default function PenggunaNotebook() {
   // Awaited IIFE (react-hooks/set-state-in-effect): every setState in
   // refetchRefList lands after its await, so the effect body triggers no
   // synchronous render — same shape as AdminDashboard's fetch effects.
-  useEffect(() => { (async () => { await refetchRefList(); })(); }, [refetchRefList]);
+  useEffect(() => {
+    (async () => {
+      if (isTourDemoId(reportId)) {
+        await Promise.resolve();
+        setRepoPending(false);
+        return;
+      }
+      await refetchRefList();
+    })();
+  }, [refetchRefList, reportId]);
 
   /* Refresh when an analysis job finishes while this page is open. Uploads
      started here passed this notebook's id, so the new document ARRIVES in
@@ -508,7 +548,7 @@ export default function PenggunaNotebook() {
   useEffect(
     () =>
       subscribe((job) => {
-        if (job.status !== 'done' || !job.reportId) return;
+        if ((job.status !== 'done' && job.status !== 'processing') || !job.reportId) return;
         const newDocId = job.reportId; // capture: TS narrowing doesn't cross the .then boundary
         api.get(`/api/compliance-history/${reportId}/documents`)
           .then((res) => {
@@ -532,7 +572,11 @@ export default function PenggunaNotebook() {
      repository's /api/pdf flow) for PDF and DOCX. */
   useEffect(() => {
     const ext = extOf(detail?.filename || '');
-    const isSupported = !!detail && (ext === 'pdf' || ext === 'docx' || ext === 'doc');
+    const isSupported =
+      !!detail &&
+      !isTourDemoId(selectedId) &&
+      !isTourDemoId(reportId) &&
+      (ext === 'pdf' || ext === 'docx' || ext === 'doc');
     let cancelled = false;
     (async () => {
       if (!isSupported) {
@@ -575,7 +619,7 @@ export default function PenggunaNotebook() {
       }
     })();
     return () => { cancelled = true; };
-  }, [detail, selectedId]);
+  }, [detail, selectedId, reportId]);
 
   /* Revoke the last blob URL on change/unmount (the cleanup always sees the
      previous value, never the new one). */
@@ -652,6 +696,7 @@ export default function PenggunaNotebook() {
 
   /* Clean workspace (migration 017): holds no documents yet. */
   const workspaceEmpty = !loadError && docs.length === 0;
+  usePageTour('pengguna-notebook', firstLoadDone && !loadError && !workspaceEmpty && !!detail);
 
   /* Select-all header: checked when every visible reference is selected,
      indeterminate when only some are (no JSX prop for it). Operates over the
@@ -740,7 +785,13 @@ export default function PenggunaNotebook() {
                   <button
                     type="button"
                     className="ph-crumb-btn"
-                    onClick={() => reportId && void toggleMute('notebook', reportId, !isWorkspaceMuted)}
+                    onClick={() => {
+                      if (isTourDemoId(reportId)) {
+                        notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                        return;
+                      }
+                      if (reportId) void toggleMute('notebook', reportId, !isWorkspaceMuted);
+                    }}
                     title={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
                     aria-label={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
                   >
@@ -749,7 +800,13 @@ export default function PenggunaNotebook() {
                   <button
                     type="button"
                     className="ph-crumb-btn"
-                    onClick={() => setRenameWsOpen(true)}
+                    onClick={() => {
+                      if (isTourDemoId(reportId)) {
+                        notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                        return;
+                      }
+                      setRenameWsOpen(true);
+                    }}
                     title={t.nbRenameWs}
                     aria-label={t.nbRenameWs}
                   >
@@ -758,7 +815,13 @@ export default function PenggunaNotebook() {
                   <button
                     type="button"
                     className="ph-crumb-btn ph-crumb-btn--danger"
-                    onClick={() => setDeleteWsOpen(true)}
+                    onClick={() => {
+                      if (isTourDemoId(reportId)) {
+                        notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                        return;
+                      }
+                      setDeleteWsOpen(true);
+                    }}
                     title={t.nbDeleteWs}
                     aria-label={t.nbDeleteWs}
                   >
@@ -810,7 +873,7 @@ export default function PenggunaNotebook() {
         ) : (
           <div className={`nb-layout${previewOpen ? '' : ' nb-layout--preview-closed'}`}>
             {/* ── left: real document repository as the reference base ── */}
-            <aside className="nb-sidebar">
+            <aside className="nb-sidebar" data-tour="nb-references">
               <div className="nb-sidebar-heading">
                 <div>
                   <span className="nb-kicker">{t.navRepository}</span>
@@ -821,7 +884,17 @@ export default function PenggunaNotebook() {
                 <span className="nb-total">{t ? formatNumber(internalRepo.length) : ''}</span>
               </div>
               <p className="nb-sidebar-sub">{t.nbRefSub}</p>
-              <button className="nb-btn nb-btn--primary nb-upload-btn" type="button" onClick={() => setRefUploadOpen(true)}>
+              <button
+                className="nb-btn nb-btn--primary nb-upload-btn"
+                type="button"
+                onClick={() => {
+                  if (isTourDemoId(reportId)) {
+                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                    return;
+                  }
+                  setRefUploadOpen(true);
+                }}
+              >
                 <Upload size={16} aria-hidden="true" /> {t.nbAddReference}
               </button>
               <label className="nb-search">
@@ -914,7 +987,7 @@ export default function PenggunaNotebook() {
             </aside>
 
             {/* ── middle: every document uploaded into THIS notebook ── */}
-            <section className="nb-docs">
+            <section className="nb-docs" data-tour="nb-docs">
               <div className="nb-docs-heading">
                 <div>
                   <span className="nb-kicker-row">
@@ -936,7 +1009,17 @@ export default function PenggunaNotebook() {
               )}
               <div className="nb-docs-toolbar">
                 <div className="nb-count"><strong>{fill(t.nbDocCount, { n: formatNumber(docs.length) })}</strong></div>
-                <button className="nb-add-btn" type="button" onClick={() => setUploadOpen(true)}>
+                <button
+                  className="nb-add-btn"
+                  type="button"
+                  onClick={() => {
+                    if (isTourDemoId(reportId)) {
+                      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                      return;
+                    }
+                    setUploadOpen(true);
+                  }}
+                >
                   <Sparkles size={14} className="nb-add-btn-icon" aria-hidden="true" />
                   <span>{t.nbAnalyzeAnother}</span>
                 </button>
@@ -1034,7 +1117,20 @@ export default function PenggunaNotebook() {
                           </span>
                         </span>
                         <span className="nb-row-chip" role="cell">
-                          {(() => {
+                          {doc.analysis_status === 'analyzing' ? (
+                            <span
+                              className="nb-status-badge"
+                              style={{
+                                color: '#0284c7',
+                                backgroundColor: 'rgba(56, 189, 248, 0.14)',
+                                borderColor: 'rgba(56, 189, 248, 0.35)',
+                              }}
+                              title="Dokumen sudah terunggah dan sedang dianalisis"
+                            >
+                              <span className="nb-status-dot" style={{ backgroundColor: '#0284c7' }} />
+                              <span className="nb-status-label">Analyzing...</span>
+                            </span>
+                          ) : (() => {
                             const st: ReviewStatus = doc.review_status || 'draft';
                             const conf = STATUS_CONFIG[st] || STATUS_CONFIG.draft;
                             return (
@@ -1058,15 +1154,51 @@ export default function PenggunaNotebook() {
                         <span className="nb-actions-cell" role="cell" onClick={(e) => e.stopPropagation()}>
                           <DocumentActionMenu
                             doc={doc}
-                            onRename={() => setRenameTarget(doc)}
-                            onDelete={() => setDeleteTarget(doc)}
+                            onRename={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              setRenameTarget(doc);
+                            }}
+                            onDelete={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              setDeleteTarget(doc);
+                            }}
                             onStatusChange={(newStatus) => void handleStatusChange(doc, newStatus)}
                             onDownloadOriginal={() => void handleDownloadOriginal(doc)}
-                            onExportReport={() => void handleExportReport(doc)}
-                            onReanalyze={() => handleReanalyze(doc)}
-                            onCompare={() => handleOpenCompare(doc)}
+                            onExportReport={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              void handleExportReport(doc);
+                            }}
+                            onReanalyze={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              handleReanalyze(doc);
+                            }}
+                            onCompare={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              handleOpenCompare(doc);
+                            }}
                             isMuted={mutedDocuments.has(doc.id) || !!doc.is_muted}
-                            onToggleMute={() => void toggleMute('document', doc.id, !(mutedDocuments.has(doc.id) || !!doc.is_muted))}
+                            onToggleMute={() => {
+                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                return;
+                              }
+                              void toggleMute('document', doc.id, !(mutedDocuments.has(doc.id) || !!doc.is_muted));
+                            }}
                           />
                         </span>
                       </div>
@@ -1087,7 +1219,7 @@ export default function PenggunaNotebook() {
 
             {/* ── right: summary preview of the SELECTED document ── */}
             {previewOpen ? (
-              <aside className={switching ? 'nb-insight nb-insight--switching' : 'nb-insight'}>
+              <aside className={switching ? 'nb-insight nb-insight--switching' : 'nb-insight'} data-tour="nb-preview">
                 <div className="nb-insight-heading">
                   <div>
                     <span className="nb-kicker">
@@ -1101,6 +1233,7 @@ export default function PenggunaNotebook() {
                     <Link
                       to={`/contracts/${detail.id}/workspace`}
                       className="nb-btn nb-btn--primary"
+                      data-tour="nb-open-workspace"
                       style={{ padding: '6px 12px', fontSize: '0.78rem', textDecoration: 'none' }}
                     >
                       {t.homeOpenWorkspace}
@@ -1117,7 +1250,13 @@ export default function PenggunaNotebook() {
                     <button
                       type="button"
                       className="nb-row-action-btn"
-                      onClick={() => setRenameTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at })}
+                      onClick={() => {
+                        if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
+                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                          return;
+                        }
+                        setRenameTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
+                      }}
                       title={t.nbRenameDoc}
                       aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
                     >
@@ -1126,7 +1265,13 @@ export default function PenggunaNotebook() {
                     <button
                       type="button"
                       className="nb-row-action-btn nb-row-action-btn--delete"
-                      onClick={() => setDeleteTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at })}
+                      onClick={() => {
+                        if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
+                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                          return;
+                        }
+                        setDeleteTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
+                      }}
                       title={t.nbDeleteDoc}
                       aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
                     >

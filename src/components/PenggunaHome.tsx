@@ -18,6 +18,9 @@ import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { getRecentWorkspaceIds, recordWorkspaceAccess } from '../services/recentWorkspaces';
 import { apiErrorMsg } from '../apiErrors';
+import { DEMO_NOTEBOOK_ROW, isTourDemoId } from '../tour/demoData';
+import { useOptionalTour } from '../tour/tourContext';
+import { usePageTour } from '../tour/usePageTour';
 import './PenggunaHome.css';
 
 /* FEAT phase-1 (2026-10-23, phase-2 2026-10-24): pengguna-only home page
@@ -172,6 +175,14 @@ export default function PenggunaHome() {
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const { unreadByNotebook, mutedNotebooks, toggleMute } = useDocumentNotifications();
+  const tour = useOptionalTour();
+  usePageTour('pengguna-home', !isLoading);
+  const showTourDemo =
+    tour?.activeTourId === 'pengguna-home' && !isLoading && !loadError && documents.length === 0;
+  const effectiveDocuments = useMemo<NotebookRow[]>(
+    () => (showTourDemo ? [DEMO_NOTEBOOK_ROW] : documents),
+    [showTourDemo, documents],
+  );
   /* List view is sortable by date modified; newest first by default. */
   const [modifiedSort, setModifiedSort] = useState<'desc' | 'asc'>('desc');
   /* FEAT (2026-10-27 & 2026-11-06): opening a form modal to enter
@@ -274,11 +285,11 @@ export default function PenggunaHome() {
 
   const filteredDocs = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return documents;
-    return documents.filter((doc) =>
+    if (!normalized) return effectiveDocuments;
+    return effectiveDocuments.filter((doc) =>
       (doc.company_name ?? '').toLowerCase().includes(normalized) ||
       doc.filename.toLowerCase().includes(normalized));
-  }, [documents, query]);
+  }, [effectiveDocuments, query]);
 
   /* Both views sort by date modified (string compare is safe — modified_at
      is a zero-padded YYYY-MM-DD HH24:MI:SS). The toggle arrow lives next to
@@ -322,6 +333,10 @@ export default function PenggunaHome() {
   }, [filteredDocs, recentTick]);
 
   const openCardMenu = (doc: NotebookRow, buttonEl: HTMLElement) => {
+    if (isTourDemoId(doc.id)) {
+      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+      return;
+    }
     if (menuFor?.doc.id === doc.id) {
       setMenuFor(null);
       return;
@@ -336,10 +351,10 @@ export default function PenggunaHome() {
     });
   };
 
-  const totalWorkspaces = documents.length;
+  const totalWorkspaces = effectiveDocuments.length;
   const totalContracts = useMemo(() => {
-    return documents.reduce((sum, d) => sum + (d.document_count || 0), 0);
-  }, [documents]);
+    return effectiveDocuments.reduce((sum, d) => sum + (d.document_count || 0), 0);
+  }, [effectiveDocuments]);
 
   const loadingPanel = isLoading ? (
     <LoadingOrb className="loading-orb--padded" label={t.homeLoading} />
@@ -352,12 +367,17 @@ export default function PenggunaHome() {
         <RefreshCw size={15} aria-hidden="true" /> {t.homeRetry}
       </button>
     </div>
-  ) : documents.length === 0 ? (
+  ) : effectiveDocuments.length === 0 ? (
     <div className="ph-panel">
       <Inbox size={36} aria-hidden="true" />
       <h3>{t.homeEmptyTitle}</h3>
       <p>{t.homeEmptyBody}</p>
-      <button className="ph-button ph-button--primary" type="button" onClick={() => setCreateModalOpen(true)}>
+      <button
+        className="ph-button ph-button--primary"
+        type="button"
+        data-tour="ph-empty-new-workspace"
+        onClick={() => setCreateModalOpen(true)}
+      >
         <Plus size={16} aria-hidden="true" /> {t.homeCtaNewWorkspace}
       </button>
     </div>
@@ -406,6 +426,7 @@ export default function PenggunaHome() {
             <button
               className="ph-button ph-button--primary ph-hero-cta"
               type="button"
+              data-tour="ph-new-workspace"
               onClick={() => setCreateModalOpen(true)}
             >
               <Plus size={17} aria-hidden="true" />
@@ -416,7 +437,7 @@ export default function PenggunaHome() {
 
         {/* Recent workspaces & Your workspaces */}
         {loadingPanel}
-        {!loadingPanel && documents.length > 0 && (
+        {!loadingPanel && effectiveDocuments.length > 0 && (
           filteredDocs.length === 0 ? (
             <div className="ph-panel ph-panel--flat">
               <Inbox size={34} aria-hidden="true" />
@@ -435,7 +456,7 @@ export default function PenggunaHome() {
                   </div>
                 </div>
                 <div className="ph-recent-grid">
-                  {recentDocs.map((doc) => {
+                  {recentDocs.map((doc, idx) => {
                     const cover = coverFor(doc.id);
                     const name = doc.company_name ?? doc.filename;
                     const menuOpen = menuFor?.doc.id === doc.id;
@@ -452,7 +473,11 @@ export default function PenggunaHome() {
                       : undefined;
 
                     return (
-                      <div key={doc.id} className={`ph-lib-card ph-recent-card ${cover.tint}`}>
+                      <div
+                        key={doc.id}
+                        className={`ph-lib-card ph-recent-card ${cover.tint}`}
+                        data-tour={idx === 0 ? 'ph-first-workspace' : undefined}
+                      >
                         <div className="ph-card-top">
                           <span className={`ph-glyph-chip ph-glyph-chip--large ${cover.cls}`} aria-hidden="true">
                             <WorkspaceIcon name={doc.icon} size={24} className="ph-glyph-icon" />
@@ -514,7 +539,7 @@ export default function PenggunaHome() {
                           className="ph-card-link"
                           to={`/contracts/${doc.id}`}
                           aria-label={`${t.homeCardOpen}: ${name}`}
-                          onClick={() => recordWorkspaceAccess(doc.id)}
+                          onClick={() => { if (!isTourDemoId(doc.id)) recordWorkspaceAccess(doc.id); }}
                         />
                       </div>
                     );
@@ -523,7 +548,7 @@ export default function PenggunaHome() {
               </section>
 
               {/* Your workspaces — compact library with smaller cards to fit more in the section, plus grid/list views */}
-              <section className="ph-section" aria-label={t.homeYourWorkspacesTitle}>
+              <section className="ph-section" aria-label={t.homeYourWorkspacesTitle} data-tour="ph-library">
                 <div className="ph-section-heading">
                   <div>
                     <span className="ph-kicker">{t.homeYourWorkspacesKicker}</span>
@@ -802,7 +827,12 @@ export default function PenggunaHome() {
       {/* Mobile bottom dock (≤680px only, CSS-gated): the hero CTA hides on
           phones, so adding a clean workspace stays thumb-reachable. */}
       <div className="ph-dock">
-        <button className="ph-dock-pill ph-dock-pill--primary" type="button" onClick={() => setCreateModalOpen(true)}>
+        <button
+          className="ph-dock-pill ph-dock-pill--primary"
+          type="button"
+          data-tour="ph-new-workspace-mobile"
+          onClick={() => setCreateModalOpen(true)}
+        >
           <Plus size={17} aria-hidden="true" />
           <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
         </button>

@@ -221,6 +221,7 @@ export default function NotificationDock() {
         aria-expanded={open}
         aria-haspopup="dialog"
         data-tip={t.notifications}
+        data-tour="nav-notifications"
       >
         <Bell size={20} className="sb-icon" aria-hidden />
         <span className="sb-label">{t.notifications}</span>

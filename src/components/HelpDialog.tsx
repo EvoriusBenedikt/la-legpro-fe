@@ -1,8 +1,12 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleHelp, X } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { CircleHelp, Compass, RotateCcw, X } from 'lucide-react';
 import { useStrings } from '../i18n';
+import { useAuth } from '../hooks/useAuth';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useOptionalTour } from '../tour/tourContext';
+import { hasTour, pageTourIdFor } from '../tour/tours';
 
 /* Sidebar footer help (2026-10-11 sidebar redesign): a tiny modal
    listing the shell's keyboard shortcuts and the build version. The
@@ -14,6 +18,12 @@ export default function HelpDialog({ triggerLabel }: { triggerLabel: string }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const t = useStrings();
+  const { user } = useAuth();
+  const location = useLocation();
+  const tour = useOptionalTour();
+
+  const pageTourId = pageTourIdFor(location.pathname, user?.role || '');
+  const canTourPage = Boolean(pageTourId && hasTour(pageTourId));
 
   useDialogA11y(open, () => setOpen(false), panelRef);
 
@@ -23,6 +33,7 @@ export default function HelpDialog({ triggerLabel }: { triggerLabel: string }) {
         className="sb-row sb-row--footer"
         onClick={() => setOpen(true)}
         data-tip={triggerLabel}
+        data-tour="nav-help"
         aria-haspopup="dialog"
       >
         <CircleHelp size={20} className="sb-icon" />
@@ -59,6 +70,35 @@ export default function HelpDialog({ triggerLabel }: { triggerLabel: string }) {
               <li><kbd>Enter</kbd><span>{t.sbHelpKeysOpen}</span></li>
               <li><kbd>Esc</kbd><span>{t.sbHelpKeysClose}</span></li>
             </ul>
+            {tour && (
+              <div className="help-tour-actions">
+                <button
+                  type="button"
+                  className="help-tour-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    tour.restartAll();
+                  }}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  <span>{t.tourReplayBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  className="help-tour-btn"
+                  disabled={!canTourPage}
+                  title={canTourPage ? t.tourPageBtn : t.tourPageUnavailable}
+                  onClick={() => {
+                    if (!pageTourId || !canTourPage) return;
+                    setOpen(false);
+                    tour.startTour(pageTourId, { force: true });
+                  }}
+                >
+                  <Compass size={13} aria-hidden="true" />
+                  <span>{t.tourPageBtn}</span>
+                </button>
+              </div>
+            )}
             <p className="help-version">{t.sbHelpVersion} 2.0.0</p>
           </div>
         </div>,

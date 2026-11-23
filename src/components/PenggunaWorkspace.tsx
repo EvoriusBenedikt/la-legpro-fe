@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
 import { useContractUpload } from '../hooks/useContractUpload';
+import { useJobStatus } from '../context/JobStatusContext';
+import { PipelineGaugesGrid } from './PipelineGauges';
 import PenggunaShell, { PenggunaBackButton } from './PenggunaShell';
 import LoadingOrb from './LoadingOrb';
 import DocxViewer from './DocxViewer';
@@ -14,6 +16,8 @@ import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { apiErrorMsg } from '../apiErrors';
+import { DEMO_CONTRACT_DETAIL, isTourDemoId } from '../tour/demoData';
+import { usePageTour } from '../tour/usePageTour';
 import './PenggunaWorkspace.css';
 /* Reuses the notebook page's shared classes (.nb-panel/.nb-btn/.nb-paper/
    .nb-kicker/…) — that chunk is pengguna-only, so importing it here keeps
@@ -80,8 +84,13 @@ export default function PenggunaWorkspace() {
   const t = useStrings();
   const location = useLocation();
   const navigate = useNavigate();
-  const { formatDate } = useDateFormatters();
+  const { formatDate, locale } = useDateFormatters();
+  const { subscribe } = useContractUpload();
+  const { jobs } = useJobStatus();
   const reportId = location.pathname.match(/^\/contracts\/([^/]+)/)?.[1] ?? '';
+  const activeAnalysisJob = jobs.find(
+    (j) => j.reportId === reportId && (j.status === 'uploading' || j.status === 'idle')
+  );
 
   const [detail, setDetail] = useState<NotebookDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -99,14 +108,15 @@ export default function PenggunaWorkspace() {
 
   // Preload lazy Editor & Chatbot chunks in the background so switching tools feels instant.
   useEffect(() => {
-    if (!detail) return;
+    if (!detail || isTourDemoId(reportId)) return;
     const timer = window.setTimeout(() => {
       void loadDocumentEditor();
       void loadLegalOpinion();
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [detail]);
+  }, [detail, reportId]);
   const { notify } = useContractUpload();
+  usePageTour('pengguna-workspace', !isLoading && !loadError && !!detail);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   /* Draft comparison entry point: a draft is an uploaded file, so the action
@@ -181,6 +191,14 @@ export default function PenggunaWorkspace() {
     (async () => {
       setIsLoading(true);
       setLoadError(null);
+      if (isTourDemoId(reportId)) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setDetail(DEMO_CONTRACT_DETAIL);
+          setIsLoading(false);
+        }
+        return;
+      }
       try {
         const res = await api.get(`/api/compliance-history/${reportId}`);
         if (!cancelled) setDetail(res.data);
@@ -193,11 +211,21 @@ export default function PenggunaWorkspace() {
     return () => { cancelled = true; };
   }, [reportId]);
 
+  /* Auto-reveal compliance results as soon as the background pipeline finishes */
+  useEffect(() => {
+    return subscribe((job) => {
+      if (job.reportId !== reportId || job.status !== 'done') return;
+      api.get(`/api/compliance-history/${reportId}`)
+        .then((res) => setDetail(res.data))
+        .catch(() => {});
+    });
+  }, [subscribe, reportId]);
+
   /* How many drafts (uploaded files) live in this workspace? Only used to
      decide whether the "compare drafts" action is offered. A failure here is
      cosmetic — fall back to 1, i.e. hide the action. */
   useEffect(() => {
-    if (!reportId) return;
+    if (!reportId || isTourDemoId(reportId)) return;
     let cancelled = false;
     api.get(`/api/compliance-history/${reportId}/documents`)
       .then((res) => {
@@ -209,10 +237,20 @@ export default function PenggunaWorkspace() {
     return () => { cancelled = true; };
   }, [reportId]);
 
+  /* Auto-reveal compliance results as soon as the background pipeline finishes */
+  useEffect(() => {
+    return subscribe((job) => {
+      if (job.reportId !== reportId || job.status !== 'done') return;
+      api.get(`/api/compliance-history/${reportId}`)
+        .then((res) => setDetail(res.data))
+        .catch(() => {});
+    });
+  }, [subscribe, reportId]);
+
   /* Stored source file → blob URL / buffer (base64 JSON) for PDF and DOCX */
   useEffect(() => {
     const ext = extOf(detail?.filename || '');
-    if (!detail || (ext !== 'pdf' && ext !== 'docx' && ext !== 'doc')) {
+    if (!detail || isTourDemoId(reportId) || (ext !== 'pdf' && ext !== 'docx' && ext !== 'doc')) {
       setSrcPreview({ state: 'unavailable', url: null });
       return;
     }
@@ -354,8 +392,16 @@ export default function PenggunaWorkspace() {
                 <button
                   className="nws-tool"
                   type="button"
-                  onMouseEnter={() => { void loadLegalOpinion(); }}
-                  onClick={() => { setRailHovered(false); setActiveTool((m) => (m === 'chat' ? 'preview' : 'chat')); }}
+                  data-tour="ws-tool-chat"
+                  onMouseEnter={() => { if (!isTourDemoId(reportId)) void loadLegalOpinion(); }}
+                  onClick={() => {
+                    if (isTourDemoId(reportId)) {
+                      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                      return;
+                    }
+                    setRailHovered(false);
+                    setActiveTool((m) => (m === 'chat' ? 'preview' : 'chat'));
+                  }}
                   /* Toggled ON = the chat view is open INSIDE this page;
                      pressing it again returns to the document. */
                   aria-pressed={activeTool === 'chat'}
@@ -370,8 +416,16 @@ export default function PenggunaWorkspace() {
                 <button
                   className="nws-tool"
                   type="button"
-                  onMouseEnter={() => { void loadDocumentEditor(); }}
-                  onClick={() => { setRailHovered(false); setActiveTool((m) => (m === 'editor' ? 'preview' : 'editor')); }}
+                  data-tour="ws-tool-editor"
+                  onMouseEnter={() => { if (!isTourDemoId(reportId)) void loadDocumentEditor(); }}
+                  onClick={() => {
+                    if (isTourDemoId(reportId)) {
+                      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                      return;
+                    }
+                    setRailHovered(false);
+                    setActiveTool((m) => (m === 'editor' ? 'preview' : 'editor'));
+                  }}
                   aria-pressed={activeTool === 'editor'}
                 >
                   <span className="nws-tool-icon" aria-hidden="true"><FileEdit size={17} /></span>
@@ -436,7 +490,7 @@ export default function PenggunaWorkspace() {
                 <span className="nws-ready"><CheckCircle2 size={14} aria-hidden="true" /> {t.wsReady}</span>
               </div>
 
-              <div className="nws-pdfwrap" ref={docViewerRef}>
+              <div className="nws-pdfwrap" ref={docViewerRef} data-tour="ws-preview">
                 <div className="nws-pdfhead">
                   <div>
                     <strong>{t.wsPdfPreview}</strong>
@@ -446,14 +500,26 @@ export default function PenggunaWorkspace() {
                     <button
                       type="button"
                       className="nb-btn nb-btn--primary"
-                      onClick={() => setActiveTool('editor')}
+                      onClick={() => {
+                        if (isTourDemoId(reportId)) {
+                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                          return;
+                        }
+                        setActiveTool('editor');
+                      }}
                     >
                       <FileEdit size={15} aria-hidden="true" /> {t.wsToolEditor}
                     </button>
                     <button
                       type="button"
                       className="nb-btn nb-btn--ghost"
-                      onClick={() => setRenameOpen(true)}
+                      onClick={() => {
+                        if (isTourDemoId(reportId)) {
+                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                          return;
+                        }
+                        setRenameOpen(true);
+                      }}
                       title={t.nbRenameDoc}
                       aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
                     >
@@ -462,7 +528,13 @@ export default function PenggunaWorkspace() {
                     <button
                       type="button"
                       className="nb-btn nb-btn--danger"
-                      onClick={() => setDeleteOpen(true)}
+                      onClick={() => {
+                        if (isTourDemoId(reportId)) {
+                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                          return;
+                        }
+                        setDeleteOpen(true);
+                      }}
                       title={t.nbDeleteDoc}
                       aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
                     >
@@ -514,7 +586,7 @@ export default function PenggunaWorkspace() {
 
               {/* The full compliance analysis lives in the page (user
                   request: "put analisis inside the page on each document"). */}
-              <section className="nws-analysis" aria-label={t.wsToolAnalysis}>
+              <section className="nws-analysis" aria-label={t.wsToolAnalysis} data-tour="ws-analysis">
                 <span className="nb-kicker">{t.wsToolAnalysis}</span>
                 {pasalResults && pasalResults.length > 0 ? (
                   <div className="nws-analysis-viewer">
@@ -535,6 +607,19 @@ export default function PenggunaWorkspace() {
                       ) : null}
                       onPinClause={handlePinClause}
                     />
+                  </div>
+                ) : activeAnalysisJob ? (
+                  <div className="fui-worker-card" style={{ maxWidth: 460, padding: '16px 18px', marginTop: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                      <LoadingOrb inline size={20} state="solving" />
+                      <strong style={{ fontSize: '0.88rem' }}>
+                        {locale.startsWith('id') ? 'Analisis sedang berjalan...' : 'Analysis in progress...'}
+                      </strong>
+                    </div>
+                    <PipelineGaugesGrid stages={activeAnalysisJob.stages} locale={locale} />
+                    <div className="fui-worker-stage-caption" style={{ marginTop: 8 }}>
+                      {activeAnalysisJob.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
+                    </div>
                   </div>
                 ) : (
                   <p className="nws-analysis-empty">{t.wsNoAnalysis}</p>

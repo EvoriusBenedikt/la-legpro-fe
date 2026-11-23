@@ -9502,6 +9502,117 @@ button.status-chip.tax-chip:focus-visible {
   background: linear-gradient(90deg, #10b981, #14b8a6);
 }
 
+/* ── Multi-Worker Radial Gauges (Contract Analysis Pipeline) ── */
+.fui-workers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.fui-worker-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-element);
+  border: 1px solid var(--border-color);
+}
+
+.fui-gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.fui-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.fui-gauge-ring-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fui-gauge-svg {
+  width: 44px;
+  height: 44px;
+  display: block;
+}
+
+.fui-gauge-track {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+.fui-gauge-arc {
+  stroke: #94a3b8;
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.2s ease;
+}
+
+.fui-gauge-arc.is-active {
+  stroke: #38bdf8;
+}
+
+.fui-gauge-arc.is-done {
+  stroke: #10b981;
+}
+
+.fui-gauge-arc.is-failed {
+  stroke: #ef4444;
+}
+
+.fui-gauge-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.fui-gauge--idle .fui-gauge-value {
+  color: var(--text-muted);
+}
+
+.fui-gauge--done .fui-gauge-value {
+  color: #10b981;
+  font-size: 0.78rem;
+}
+
+.fui-gauge-label {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.1;
+}
+
+.fui-gauge--active .fui-gauge-label {
+  color: var(--text-primary);
+}
+
+.fui-gauge--done .fui-gauge-label {
+  color: #10b981;
+}
+
+.fui-worker-stage-caption {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .floating-inspector-card--reference {
   border-color: rgba(16, 185, 129, 0.45);
 }

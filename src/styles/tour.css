@@ -1,0 +1,199 @@
+/* === tour.css — guided onboarding tour styling ===================
+   Overrides driver.js default styling with Glass Chancery tokens so
+   light and dark themes stay harmonious and tour layers sit above all
+   application modals (highest existing z-index is 10001). */
+
+.driver-overlay {
+  z-index: 100000 !important;
+}
+
+.driver-popover.legpro-tour-popover {
+  z-index: 100002 !important;
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24);
+  font-family: var(--font-sans);
+  min-width: 260px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 18px 18px 14px;
+}
+
+:root[data-theme="dark"] .driver-popover.legpro-tour-popover {
+  box-shadow: 0 22px 48px rgba(2, 6, 23, 0.6);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+  padding-right: 26px;
+  outline: none;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-close-btn {
+  top: 12px;
+  right: 12px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-close-btn:hover,
+.driver-popover.legpro-tour-popover .driver-popover-close-btn:focus-visible {
+  background: var(--bg-element);
+  color: var(--text-primary);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-description {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.driver-popover.legpro-tour-popover .tour-action-hint {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-progress-text {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.driver-popover.legpro-tour-popover .tour-skip-all-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding: 4px 2px;
+  border-radius: 4px;
+}
+
+.driver-popover.legpro-tour-popover .tour-skip-all-btn:hover,
+.driver-popover.legpro-tour-popover .tour-skip-all-btn:focus-visible {
+  color: var(--text-primary);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-navigation-btns {
+  flex-grow: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-footer-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-prev-btn {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-prev-btn:hover:not(.driver-popover-btn-disabled),
+.driver-popover.legpro-tour-popover .driver-popover-prev-btn:focus-visible {
+  background: var(--bg-element);
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-next-btn {
+  background: #2563eb;
+  border: 1px solid #2563eb;
+  color: #ffffff;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-next-btn:hover,
+.driver-popover.legpro-tour-popover .driver-popover-next-btn:focus-visible {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.driver-popover.legpro-tour-popover .driver-popover-arrow-side-left {
+  border-left-color: var(--bg-base);
+}
+.driver-popover.legpro-tour-popover .driver-popover-arrow-side-right {
+  border-right-color: var(--bg-base);
+}
+.driver-popover.legpro-tour-popover .driver-popover-arrow-side-top {
+  border-top-color: var(--bg-base);
+}
+.driver-popover.legpro-tour-popover .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--bg-base);
+}
+
+.help-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.help-tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-element);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.help-tour-btn:hover:not(:disabled) {
+  border-color: var(--border-highlight);
+  color: var(--accent-color);
+}
+
+.help-tour-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

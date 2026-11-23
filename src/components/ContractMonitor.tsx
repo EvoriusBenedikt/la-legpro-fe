@@ -12,6 +12,9 @@ import ComplianceResultsViewer, {
   type ComplianceSummary,
 } from './ComplianceResultsViewer';
 import ContractUploadModal from './ContractUploadModal';
+import { DEMO_CONTRACT_DETAIL, isTourDemoId } from '../tour/demoData';
+import { useOptionalTour } from '../tour/tourContext';
+import { usePageTour } from '../tour/usePageTour';
 import { ConfirmDialog } from './ConfirmDialog';
 import LoadingOrb from './LoadingOrb';
 import api from '../services/api';
@@ -159,6 +162,11 @@ export default function ContractMonitor() {
   const { jobs, retryJob, clearJobs, notify, subscribe } = useContractUpload();
   const { dateFormat, formatDate, formatNumber, locale } = useDateFormatters();
   const t = useStrings();
+  const tour = useOptionalTour();
+  usePageTour('contracts', !isLoading);
+  const showTourDemo =
+    tour?.activeTourId === 'contracts' && !isLoading && !loadError && documents.length === 0;
+  const effectiveDocs = showTourDemo ? [DEMO_CONTRACT_DETAIL] : documents;
   const processingCount = jobs.filter(j => j.status === 'processing').length;
 
   const fetchDocs = async () => {
@@ -183,6 +191,10 @@ export default function ContractMonitor() {
 
   const handleView = async (doc: AnalyzedDocument) => {
     if (viewingDoc?.id === doc.id) { setViewingDoc(null); return; }
+    if (isTourDemoId(doc.id)) {
+      setViewingDoc(DEMO_CONTRACT_DETAIL);
+      return;
+    }
     setLoadingViewId(doc.id);
     try {
       const res = await api.get(`/api/compliance-history/${doc.id}`);
@@ -194,6 +206,10 @@ export default function ContractMonitor() {
   };
 
   const handleDownloadCalendar = async (doc: AnalyzedDocument) => {
+    if (isTourDemoId(doc.id)) {
+      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+      return;
+    }
     try {
       const res = await api.get(`/api/compliance-history/${doc.id}/calendar`, { responseType: 'blob' });
       const blob = res.data as Blob;
@@ -212,15 +228,15 @@ export default function ContractMonitor() {
   };
 
   // Compute KPIs
-  const total = documents.length;
-  const expired = documents.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'expired').length;
-  const expiring = documents.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'warning').length;
-  const active = documents.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'active').length;
+  const total = effectiveDocs.length;
+  const expired = effectiveDocs.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'expired').length;
+  const expiring = effectiveDocs.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'warning').length;
+  const active = effectiveDocs.filter(d => getExpiryInfo(d.expiration_date, dateFormat, locale).status === 'active').length;
 
   // Filter + search, then default-sort by urgency: expired first (most
   // overdue on top), then soonest expiry; null-expiry rows last — the list
   // is a countdown queue, not API order (critique P1 #3).
-  const filtered = documents
+  const filtered = effectiveDocs
     .filter(doc => {
       const expiry = getExpiryInfo(doc.expiration_date, dateFormat, locale);
       const matchesTab = filterTab === 'all' ||
@@ -300,7 +316,7 @@ export default function ContractMonitor() {
           </button>
           {/* No inline colors: .upload-btn's ink-on-accent pairing is the
               documented AA-safe face in both themes (theme-dark.css). */}
-          <button className="upload-btn" onClick={() => setUploadOpen(true)}>
+          <button className="upload-btn" data-tour="cm-upload" onClick={() => setUploadOpen(true)}>
             <Upload size={18} /> {t.cmUpload}
           </button>
         </div>
@@ -364,7 +380,7 @@ export default function ContractMonitor() {
           the ≤31-day threshold that defines "Segera Berakhir" (heuristic 6).
           .stats-row brings the system card grammar and its responsive rules
           (2-up ≤1024px, 1-col ≤767px) that the old inline grid blocked. */}
-      <div className="stats-row">
+      <div className="stats-row" data-tour="cm-filters">
         {[
           { tab: 'all' as FilterTab,      heading: fill(t.cmKpiTotal, { n: formatNumber(total) }),      sub: t.cmKpiTotalSub,   iconClass: 'blue',   icon: <FileCheck size={20} /> },
           { tab: 'active' as FilterTab,   heading: fill(t.cmKpiActive, { n: formatNumber(active) }),    sub: t.cmKpiActiveSub,  iconClass: 'green',  icon: <ShieldCheck size={20} /> },
@@ -438,7 +454,7 @@ export default function ContractMonitor() {
           </button>
         </div>
       ) : filtered.length === 0 ? (
-        documents.length === 0 ? (
+        effectiveDocs.length === 0 ? (
           <div className="cm-state-panel">
             <Inbox size={40} aria-hidden="true" />
             <h3>{t.cmEmptyTitle}</h3>
@@ -459,7 +475,7 @@ export default function ContractMonitor() {
         )
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {filtered.map(doc => {
+          {filtered.map((doc, docIdx) => {
             const expiry = getExpiryInfo(doc.expiration_date, dateFormat, locale);
             const isViewing = viewingDoc?.id === doc.id;
             return (
@@ -499,7 +515,9 @@ export default function ContractMonitor() {
                             viewports; on unsqueezed desktops the value never
                             engages. Its own flexWrap lets items drop lines. */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <span style={{
+                          <span
+                            data-tour={docIdx === 0 ? 'cm-first-expiry' : undefined}
+                            style={{
                             padding: '4px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 600,
                             color: expiry.badgeColor, background: expiry.badgeBg, border: `1px solid ${expiry.badgeBorder}`,
                             display: 'flex', alignItems: 'center', gap: '5px'
@@ -511,7 +529,11 @@ export default function ContractMonitor() {
                             {expiry.label}
                           </span>
 
-                          <button onClick={() => handleView(doc)} title={t.cmViewAnalysis} aria-expanded={isViewing}
+                          <button
+                            data-tour={docIdx === 0 ? 'cm-first-view' : undefined}
+                            onClick={() => handleView(doc)}
+                            title={t.cmViewAnalysis}
+                            aria-expanded={isViewing}
                             aria-busy={loadingViewId === doc.id} style={{
                             padding: '6px 12px', minHeight: '44px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 500,
                             background: isViewing ? 'var(--accent-glow)' : 'var(--bg-element)',
@@ -535,13 +557,13 @@ export default function ContractMonitor() {
                             }}><Calendar size={16} /></button>
                           )}
 
-                          <button onClick={() => setEditDoc(doc)} title={t.cmEdit} aria-label={t.cmEditAria} style={{
+                          <button onClick={() => { if (isTourDemoId(doc.id)) { notify('info', { key: 'tourDemoReadOnlyToast' }, 4000); return; } setEditDoc(doc); }} title={t.cmEdit} aria-label={t.cmEditAria} style={{
                             width: 44, height: 44, borderRadius: '8px', background: 'var(--bg-element)',
                             border: '1px solid var(--border-color)', color: 'var(--text-primary)', cursor: 'pointer',
                             display: 'flex', alignItems: 'center', justifyContent: 'center'
                           }}><Edit2 size={16} /></button>
 
-                          <button onClick={() => setDeleteDoc(doc)} title={t.cmDelete} aria-label={fill(t.cmDeleteAria, { filename: doc.filename })} style={{
+                          <button onClick={() => { if (isTourDemoId(doc.id)) { notify('info', { key: 'tourDemoReadOnlyToast' }, 4000); return; } setDeleteDoc(doc); }} title={t.cmDelete} aria-label={fill(t.cmDeleteAria, { filename: doc.filename })} style={{
                             width: 44, height: 44, borderRadius: '8px', background: 'var(--danger-bg)',
                             border: '1px solid var(--danger-border)', color: 'var(--danger-text)', cursor: 'pointer',
                             display: 'flex', alignItems: 'center', justifyContent: 'center'

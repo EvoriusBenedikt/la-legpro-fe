@@ -120,7 +120,7 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
         )}
         <div className="ph-topbar-actions">
           {search && (
-            <label className="ph-search">
+            <label className="ph-search" data-tour="ph-search">
               <Search size={15} aria-hidden="true" />
               <input
                 value={search.value}

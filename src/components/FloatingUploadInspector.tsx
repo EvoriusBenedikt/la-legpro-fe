@@ -12,12 +12,29 @@ import {
   FileText,
   X
 } from 'lucide-react';
-import { useJobStatus } from '../context/JobStatusContext';
+import {
+  useJobStatus,
+  type JobEntry,
+} from '../context/JobStatusContext';
 import { useDateFormatters } from '../format';
 import { fill, useStrings } from '../i18n';
 import LoadingOrb from './LoadingOrb';
+import {
+  PipelineGaugesGrid,
+  PIPELINE_STAGE_ORDER,
+} from './PipelineGauges';
 
 const VISIBLE_QUEUE_COUNT = 2;
+
+function isContractWorkerActive(job: JobEntry): boolean {
+  if (job.stages) {
+    return PIPELINE_STAGE_ORDER.some((k) => {
+      const st = job.stages?.[k]?.status;
+      return st === 'active' || st === 'done';
+    });
+  }
+  return Boolean(job.stage && job.stage !== 'Menunggu antrean...');
+}
 
 export default function FloatingUploadInspector() {
   const { jobs, cancelJob } = useJobStatus();
@@ -29,7 +46,20 @@ export default function FloatingUploadInspector() {
   );
   // Priority: the job currently actively running (stage progressed beyond queue wait), or the first in line
   const currentJob = activeJobs.find(j => j.stage && j.stage !== 'Menunggu antrean...') || activeJobs[0] || null;
-  const queuedJobs = activeJobs.filter(j => j.id !== currentJob?.id && j.type === currentJob?.type);
+  const isContractMode = currentJob?.type === 'contract';
+
+  const activeWorkers: JobEntry[] = isContractMode
+    ? (() => {
+        const contractJobs = activeJobs.filter(j => j.type === 'contract');
+        const running = contractJobs.filter(isContractWorkerActive);
+        return running.length > 0 ? running : (contractJobs[0] ? [contractJobs[0]] : []);
+      })()
+    : (currentJob ? [currentJob] : []);
+
+  const activeWorkerIds = new Set(activeWorkers.map(w => w.id));
+  const queuedJobs = activeJobs.filter(
+    j => !activeWorkerIds.has(j.id) && j.type === currentJob?.type
+  );
 
   // Track batch total across sequential queue processing
   const totalBatchRef = useRef(activeJobs.length);
@@ -263,7 +293,17 @@ export default function FloatingUploadInspector() {
   if (!currentJob && !completedNotice) return null;
 
   const isReference = (currentJob?.type ?? completedNotice?.type) === 'repository';
-  const pct = currentJob ? Math.max(5, Math.min(100, currentJob.progress ?? 12)) : 100;
+  const pct = activeWorkers.length > 0
+    ? Math.max(
+        5,
+        Math.min(
+          100,
+          Math.round(
+            activeWorkers.reduce((sum, w) => sum + (w.progress ?? 12), 0) / activeWorkers.length
+          )
+        )
+      )
+    : 100;
 
   // ── Option A: Collapsed Tab stuck to wall with draggable magnetic snap ──
   if (isCollapsed) {
@@ -372,46 +412,74 @@ export default function FloatingUploadInspector() {
       <div className="floating-inspector-body" aria-live="polite" aria-atomic="false">
         {currentJob ? (
           <div className="floating-job-content">
-            <div className="floating-job-top">
-              <div className="floating-job-name-wrap">
-                {isReference ? (
-                  <BookOpen size={14} className="text-emerald-400 shrink-0" />
-                ) : (
-                  <FileText size={14} className="text-sky-400 shrink-0" />
-                )}
-                <span className="floating-job-name" title={currentJob.label}>
-                  {currentJob.label}
-                </span>
+            {isContractMode ? (
+              <div className="fui-workers-list">
+                {activeWorkers.map((worker) => (
+                    <div key={worker.id} className="fui-worker-card">
+                      <div className="floating-job-top">
+                        <div className="floating-job-name-wrap">
+                          <FileText size={14} className="text-sky-400 shrink-0" />
+                          <span className="floating-job-name" title={worker.label}>
+                            {worker.label}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="floating-cancel-btn"
+                          onClick={() => cancelJob(worker.id)}
+                          title={locale.startsWith('id') ? 'Batalkan analisis' : 'Cancel analysis'}
+                        >
+                          <Ban size={11} />
+                          <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
+                        </button>
+                      </div>
+
+                      <PipelineGaugesGrid stages={worker.stages} locale={locale} />
+
+                      <div className="fui-worker-stage-caption">
+                        {worker.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
+                      </div>
+                    </div>
+                  ))}
               </div>
+            ) : (
+              <>
+                <div className="floating-job-top">
+                  <div className="floating-job-name-wrap">
+                    <BookOpen size={14} className="text-emerald-400 shrink-0" />
+                    <span className="floating-job-name" title={currentJob.label}>
+                      {currentJob.label}
+                    </span>
+                  </div>
 
-              <button
-                type="button"
-                className="floating-cancel-btn"
-                onClick={() => cancelJob(currentJob.id)}
-                title={isReference
-                  ? (locale.startsWith('id') ? 'Batalkan unggahan' : 'Cancel upload')
-                  : (locale.startsWith('id') ? 'Batalkan analisis' : 'Cancel analysis')}
-              >
-                <Ban size={11} />
-                <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    className="floating-cancel-btn"
+                    onClick={() => cancelJob(currentJob.id)}
+                    title={locale.startsWith('id') ? 'Batalkan unggahan' : 'Cancel upload'}
+                  >
+                    <Ban size={11} />
+                    <span>{locale.startsWith('id') ? 'Batal' : 'Cancel'}</span>
+                  </button>
+                </div>
 
-            {/* Live Progress Bar */}
-            <div className="floating-progress-track">
-              <div
-                className={`floating-progress-bar${isReference ? ' floating-progress-bar--reference' : ''}`}
-                style={{ transform: `scaleX(${pct / 100})` }}
-              />
-            </div>
+                {/* Live Progress Bar (Repository) */}
+                <div className="floating-progress-track">
+                  <div
+                    className="floating-progress-bar floating-progress-bar--reference"
+                    style={{ transform: `scaleX(${pct / 100})` }}
+                  />
+                </div>
 
-            {/* Status Stage & Percentage */}
-            <div className="floating-job-bottom">
-              <span className="floating-job-stage">
-                {currentJob.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
-              </span>
-              <span className="floating-job-pct">{pct}%</span>
-            </div>
+                {/* Status Stage & Percentage */}
+                <div className="floating-job-bottom">
+                  <span className="floating-job-stage">
+                    {currentJob.stage || (locale.startsWith('id') ? 'Sedang memproses dokumen...' : 'Processing document...')}
+                  </span>
+                  <span className="floating-job-pct">{pct}%</span>
+                </div>
+              </>
+            )}
 
             {/* Up-next queue preview & cancellation */}
             {queuedJobs.length > 0 && (

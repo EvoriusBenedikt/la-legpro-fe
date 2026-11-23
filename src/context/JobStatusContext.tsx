@@ -7,6 +7,24 @@ export type JobStatus = 'idle' | 'uploading' | 'completed' | 'failed';
 
 export type JobType = 'opinion' | 'contract' | 'repository';
 
+export type PipelineStageKey = 'upload' | 'extract' | 'analyze' | 'save';
+export type PipelineStageState = 'idle' | 'active' | 'done' | 'failed';
+
+export interface StageProgress {
+  progress: number;
+  label?: string;
+  status: PipelineStageState;
+}
+
+export type PipelineStages = Record<PipelineStageKey, StageProgress>;
+
+export const createInitialPipelineStages = (): PipelineStages => ({
+  upload: { progress: 0, status: 'idle' },
+  extract: { progress: 0, status: 'idle' },
+  analyze: { progress: 0, status: 'idle' },
+  save: { progress: 0, status: 'idle' },
+});
+
 export interface JobEntry {
   id: string;
   status: JobStatus;
@@ -20,6 +38,10 @@ export interface JobEntry {
   progress?: number;
   /** descriptive current stage */
   stage?: string;
+  /** per-stage progress for contract analysis pipeline gauges */
+  stages?: PipelineStages;
+  /** backend compliance_history id once uploaded */
+  reportId?: string;
 }
 
 export interface JobStatusContextProps {
@@ -30,6 +52,15 @@ export interface JobStatusContextProps {
   updateJob: (id: string, status: JobStatus) => void;
   /** Update progress percentage and stage */
   updateProgress: (id: string, progress: number, stage?: string) => void;
+  /** Update per-stage gauge progress for a job */
+  updateStages: (
+    id: string,
+    patch: Partial<Record<PipelineStageKey, StageProgress>>,
+    overallProgress?: number,
+    stageLabel?: string
+  ) => void;
+  /** Attach the backend compliance_history reportId to an active job */
+  setJobReportId: (id: string, reportId: string) => void;
   /** Register a cancellation callback for an in-flight job */
   registerCancelHandler: (id: string, handler: () => void) => void;
   /** Cancel an active job */
@@ -93,6 +124,7 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
           unread: terminal,
           progress: progress ?? 0,
           stage: stage ?? 'Menunggu antrean...',
+          stages: type === 'contract' ? createInitialPipelineStages() : undefined,
         },
       ];
     });
@@ -109,6 +141,48 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
         };
       })
     );
+  }, []);
+
+  const updateStages = useCallback((
+    id: string,
+    patch: Partial<Record<PipelineStageKey, StageProgress>>,
+    overallProgress?: number,
+    stageLabel?: string
+  ) => {
+    setJobs(prev =>
+      prev.map(j => {
+        if (j.id !== id) return j;
+        const base = j.stages ?? createInitialPipelineStages();
+        const nextStages: PipelineStages = { ...base };
+        (Object.keys(patch) as PipelineStageKey[]).forEach((key) => {
+          const val = patch[key];
+          if (val) {
+            nextStages[key] = {
+              ...val,
+              progress: Math.max(0, Math.min(100, Math.round(val.progress))),
+            };
+          }
+        });
+        const computedPct = overallProgress !== undefined
+          ? Math.max(0, Math.min(100, Math.round(overallProgress)))
+          : Math.round(
+              (nextStages.upload.progress +
+                nextStages.extract.progress +
+                nextStages.analyze.progress +
+                nextStages.save.progress) / 4
+            );
+        return {
+          ...j,
+          stages: nextStages,
+          progress: computedPct,
+          stage: stageLabel !== undefined ? stageLabel : j.stage,
+        };
+      })
+    );
+  }, []);
+
+  const setJobReportId = useCallback((id: string, reportId: string) => {
+    setJobs(prev => prev.map(j => (j.id === id ? { ...j, reportId } : j)));
   }, []);
 
   const cancelJob = useCallback((id: string) => {
@@ -149,6 +223,14 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
           finishedAt: terminal ? Date.now() : j.finishedAt,
           unread: terminal ? true : j.unread,
           progress: terminal ? 100 : j.progress,
+          stages: status === 'completed' && j.stages
+            ? {
+                upload: { ...j.stages.upload, progress: 100, status: 'done' },
+                extract: { ...j.stages.extract, progress: 100, status: 'done' },
+                analyze: { ...j.stages.analyze, progress: 100, status: 'done' },
+                save: { ...j.stages.save, progress: 100, status: 'done' },
+              }
+            : j.stages,
           stage: status === 'completed'
             ? 'Selesai'
             : status === 'failed'
@@ -202,6 +284,8 @@ export const JobStatusProvider: React.FC<{ children: React.ReactNode; userId: st
         addJob,
         updateJob,
         updateProgress,
+        updateStages,
+        setJobReportId,
         registerCancelHandler,
         cancelJob,
         clearJob,

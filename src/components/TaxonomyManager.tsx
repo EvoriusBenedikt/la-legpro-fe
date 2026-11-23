@@ -7,6 +7,7 @@ import { useStrings, msg, fill, type Msg, type StringKey } from '../i18n';
 import { useAuth } from '../hooks/useAuth';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import LoadingOrb from './LoadingOrb';
+import { usePageTour } from '../tour/usePageTour';
 
 interface Taxonomy {
   id: number;
@@ -350,6 +351,7 @@ export default function TaxonomyManager() {
   const adminRepoBlocked = roleLower === 'admin';
   const [taxonomyList, setTaxonomyList] = useState<Taxonomy[]>([]);
   const [loading, setLoading] = useState(true);
+  usePageTour('taxonomy', !loading);
   // Two error lanes (2026-10-06 clarify pass, critique F4): mutation failures
   // (add/rename/toggle/delete) surface in the page banner with a retry
   // closure; a failed load renders inside the table body instead, so the
@@ -680,6 +682,7 @@ export default function TaxonomyManager() {
           ref={headAddRef}
           type="button"
           className={`btn ${adding ? 'btn-secondary' : 'btn-primary'}`}
+          data-tour="tax-add-btn"
           onClick={toggleAdd}
           aria-disabled={busy || undefined}
         >
@@ -801,7 +804,7 @@ export default function TaxonomyManager() {
         </div>
       )}
 
-      <div className="compliance-table-wrap">
+      <div className="compliance-table-wrap" data-tour="tax-table">
         <table
           ref={tableRef}
           className="compliance-table tax-table"

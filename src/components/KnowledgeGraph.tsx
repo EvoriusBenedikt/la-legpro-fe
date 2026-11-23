@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import LoadingOrb from './LoadingOrb';
 import DocumentDrawer from './DocumentDrawer';
+import { usePageTour } from '../tour/usePageTour';
 import { useStrings, msg, fill, plural, statusLabel, STRINGS, getLocale, type Dict, type Msg, type StringKey } from '../i18n';
 
 interface KGNode {
@@ -465,6 +466,7 @@ export default function KnowledgeGraph() {
 
   const [kgData, setKgData] = useState<KGData | null>(null);
   const [loading, setLoading] = useState(true);
+  usePageTour('graph', !loading);
   const [loadError, setLoadError] = useState<Msg | null>(null);
   const [search, setSearch] = useState(() => initialParams().q);
   const [filterType, setFilterType] = useState(() => initialParams().type);
@@ -1468,7 +1470,7 @@ export default function KnowledgeGraph() {
             carried 9 controls at one decision point (critique: minimal
             choices / chunking failures). */}
         <form onSubmit={handleSearch} style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div role="group" aria-label={t.kgViewModeAria} style={{ display: 'flex', background: 'var(--bg-element)', borderRadius: '8px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+          <div data-tour="kg-view-toggle" role="group" aria-label={t.kgViewModeAria} style={{ display: 'flex', background: 'var(--bg-element)', borderRadius: '8px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
             <button type="button" onClick={() => { centerOnViewRef.current = true; setViewMode('graph'); }} aria-pressed={viewMode === 'graph'} style={{ padding: '6px 12px', background: viewMode === 'graph' ? 'var(--accent-glow)' : 'transparent', color: viewMode === 'graph' ? 'var(--accent-hover)' : 'var(--text-secondary)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: 600 }}>
               <NetworkIcon size={14} /> {t.kgViewGraph}
             </button>
@@ -1486,7 +1488,7 @@ export default function KnowledgeGraph() {
               dead contract hook (critique 2026-10-12 minor #1). The inline
               styles are the source of truth; the radius joins the 8px scale
               the export trigger already set (minor #2). */}
-          <div style={{
+          <div data-tour="kg-search" style={{
             display: 'flex', alignItems: 'center', gap: '8px',
             background: 'var(--bg-element)', borderRadius: '8px',
             padding: '0 14px',
@@ -1609,7 +1611,7 @@ export default function KnowledgeGraph() {
           (critique 2026-10-06, Riley). */}
       <div style={{ flex: 1, display: 'flex', flexDirection: isNarrow ? 'column' : 'row', minHeight: 0, position: 'relative' }}>
         {/* Graph Canvas */}
-        <div style={{ flex: 1, minHeight: isNarrow ? '240px' : 0, position: 'relative' }}>
+        <div data-tour="kg-canvas" style={{ flex: 1, minHeight: isNarrow ? '240px' : 0, position: 'relative' }}>
           {loading && (
             <div style={{
               position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',

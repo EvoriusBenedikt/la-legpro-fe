@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import Auth from './components/Auth';
@@ -11,6 +11,8 @@ import { useStrings } from './i18n';
 import { LEGACY_LOGIN } from './config';
 import { JobStatusProvider } from './context/JobStatusContext';
 import { UploadProvider } from './context/ContractUploadContext';
+import TourProvider from './tour/TourProvider';
+import { useTour } from './tour/tourContext';
 import './index.css';
 
 // Lazy load heavy components
@@ -38,10 +40,20 @@ const PenggunaNotebook = React.lazy(() => import('./components/PenggunaNotebook'
    double-clicking the uploaded document on the notebook page. */
 const PenggunaWorkspace = React.lazy(() => import('./components/PenggunaWorkspace'));
 const PenggunaOpinion = React.lazy(() => import('./components/PenggunaOpinion'));
+function ShellTourRegistrar({ openSidebar }: { openSidebar: () => void }) {
+  const { registerShellControls } = useTour();
+  useEffect(() => {
+    registerShellControls({ openSidebar });
+    return () => registerShellControls(null);
+  }, [registerShellControls, openSidebar]);
+  return null;
+}
+
 function App() {
   const { isAuthenticated, user } = useAuth();
   const role = user?.role?.toLowerCase() || '';
   const [navOpen, setNavOpen] = useState(false);
+  const openSidebar = useCallback(() => setNavOpen(true), []);
   const location = useLocation();
   const scrollerRef = useRef<HTMLDivElement>(null);
 
@@ -101,13 +113,15 @@ function App() {
     return (
       <JobStatusProvider userId={user!.id}>
         <UploadProvider>
-          <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center' }}>{t.appLoading}</div>}>
-            {location.pathname === '/home' && <PenggunaHome />}
-            {location.pathname === '/contracts' && <PenggunaContracts />}
-            {location.pathname === '/opinion' && <PenggunaOpinion />}
-            {location.pathname === '/account' && <Account />}
-            {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
-          </Suspense>
+          <TourProvider key={user!.id} mode="pengguna">
+            <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center' }}>{t.appLoading}</div>}>
+              {location.pathname === '/home' && <PenggunaHome />}
+              {location.pathname === '/contracts' && <PenggunaContracts />}
+              {location.pathname === '/opinion' && <PenggunaOpinion />}
+              {location.pathname === '/account' && <Account />}
+              {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
+            </Suspense>
+          </TourProvider>
         </UploadProvider>
       </JobStatusProvider>
     );
@@ -139,6 +153,8 @@ function App() {
   return (
     <JobStatusProvider userId={user!.id}>
     <UploadProvider>
+    <TourProvider key={user!.id} mode="classic">
+    <ShellTourRegistrar openSidebar={openSidebar} />
     <div className="layout-container dashboard-main">
       <Sidebar
         mobileOpen={navOpen}
@@ -268,6 +284,7 @@ function App() {
         </div>
       </div>
     </div>
+    </TourProvider>
     </UploadProvider>
     </JobStatusProvider>
   );

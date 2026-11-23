@@ -11,6 +11,7 @@
 @import './styles/sidebar.css';
 @import './styles/theme-dark.css';
 @import './styles/utilities.css';
+@import './styles/tour.css';
 
 /* Keyboard-focus floor (2026-09-29 critique remediation P2): every
    focusable element gets a visible ring on keyboard-originated focus.
