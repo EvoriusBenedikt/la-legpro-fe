@@ -19,30 +19,34 @@ import './DocumentActionMenu.css';
 
 export type ReviewStatus = 'draft' | 'in_progress' | 'needs_revision' | 'done';
 
-export const STATUS_CONFIG: Record<ReviewStatus, { label: string; desc: string; color: string; bg: string }> = {
+export const STATUS_CONFIG: Record<ReviewStatus, { label: string; desc: string; color: string; printColor: string; bg: string }> = {
   draft: {
-    label: 'Draft',
+    label: 'Draf',
     desc: 'Draf dokumen baru',
-    color: '#94a3b8',
-    bg: 'rgba(148, 163, 184, 0.14)',
+    color: 'var(--text-secondary)',
+    printColor: '#475569',
+    bg: 'rgba(100, 116, 139, 0.14)',
   },
   in_progress: {
-    label: 'In Progress',
+    label: 'Dalam Tinjauan',
     desc: 'Sedang ditinjau tim legal',
-    color: '#f59e0b',
-    bg: 'rgba(245, 158, 11, 0.16)',
+    color: 'var(--warning-text)',
+    printColor: '#b45309',
+    bg: 'rgba(217, 119, 6, 0.14)',
   },
   needs_revision: {
-    label: 'Needs Revision',
+    label: 'Perlu Revisi',
     desc: 'Ditemukan klausul berisiko',
-    color: '#f43f5e',
-    bg: 'rgba(244, 63, 94, 0.16)',
+    color: 'var(--danger-text)',
+    printColor: '#b91c1c',
+    bg: 'rgba(220, 38, 38, 0.14)',
   },
   done: {
-    label: 'Done',
+    label: 'Selesai',
     desc: 'Disetujui & selesai ditinjau',
-    color: '#10b981',
-    bg: 'rgba(16, 185, 129, 0.16)',
+    color: 'var(--success-text)',
+    printColor: '#15803d',
+    bg: 'rgba(5, 150, 105, 0.14)',
   },
 };
 
@@ -224,14 +228,29 @@ export default function DocumentActionMenu({
         {/* Submenu: Status Dokumen */}
         <div
           className={`win11-menu-item win11-menu-item--has-sub ${activeSubmenu === 'status' ? 'is-active' : ''}`}
+          role="menuitem"
+          tabIndex={0}
+          aria-haspopup="menu"
+          aria-expanded={activeSubmenu === 'status'}
           onMouseEnter={() => setActiveSubmenu('status')}
           onClick={(e) => {
             e.stopPropagation();
             setActiveSubmenu((prev) => (prev === 'status' ? null : 'status'));
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              e.stopPropagation();
+              setActiveSubmenu('status');
+            } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setActiveSubmenu(null);
+            }
+          }}
         >
           <div className="win11-item-left">
-            <Tag size={15} className="win11-item-icon text-sky-400" />
+            <Tag size={15} className="win11-item-icon" style={{ color: 'var(--accent-color)' }} aria-hidden="true" />
             <span>Status Dokumen</span>
           </div>
 
@@ -367,11 +386,12 @@ export default function DocumentActionMenu({
         type="button"
         className={`nb-row-more-btn ${isOpen ? 'is-active' : ''}`}
         onClick={handleToggle}
-        title="Opsi Dokumen (More Actions)"
+        title="Opsi Dokumen"
+        aria-label={`Opsi dokumen ${doc.filename}`}
         aria-haspopup="menu"
         aria-expanded={isOpen}
       >
-        <MoreVertical size={16} />
+        <MoreVertical size={16} aria-hidden="true" />
       </button>
 
       {typeof document !== 'undefined' && createPortal(menuContent, document.body)}

@@ -34,44 +34,44 @@ import './PenggunaHome.css';
 
 const HERO_PAIRS = [
   {
-    title1: 'Review agreements with',
-    titleEm: 'more clarity.',
-    body: 'A calm place for your contracts, clauses, questions, and the connections between them.',
+    title1: 'Tinjau perjanjian dengan',
+    titleEm: 'kejelasan penuh.',
+    body: 'Ruang kerja terpadu untuk kontrak, klausul, analisis kepatuhan, dan keterkaitan regulasi Anda.',
   },
   {
-    title1: 'Query every statute with',
-    titleEm: 'instant speed.',
-    body: 'Search across thousands of pages of statutes, decrees, and compliance rules in seconds.',
+    title1: 'Telusuri regulasi dengan',
+    titleEm: 'presisi seketika.',
+    body: 'Cari rujukan pasal lintas ribuan halaman peraturan OJK, undang-undang, dan kebijakan internal dalam hitungan detik.',
   },
   {
-    title1: 'Verify compliance with',
-    titleEm: 'zero guesswork.',
-    body: 'Check every clause against active regulations and internal standards with full traceability.',
+    title1: 'Verifikasi kepatuhan tanpa',
+    titleEm: 'ruang keraguan.',
+    body: 'Uji setiap klausul terhadap regulasi aktif dan standar internal dengan ketertelusuran pasal yang dapat diaudit.',
   },
   {
-    title1: 'Ground every contract in',
-    titleEm: 'trusted law.',
-    body: 'Anchor your AI contract reviews in verified statutes, official guidelines, and precedents.',
+    title1: 'Landaskan setiap kontrak pada',
+    titleEm: 'hukum terverifikasi.',
+    body: 'Jangkarkan peninjauan kontrak Anda pada naskah regulasi resmi, pedoman otoritas, dan preseden yang berlaku.',
   },
   {
-    title1: 'Organize regulations with',
-    titleEm: 'total clarity.',
-    body: 'Structure complex legal frameworks, custom taxonomies, and policies in one unified archive.',
+    title1: 'Tata seluruh regulasi secara',
+    titleEm: 'terstruktur dan rapi.',
+    body: 'Kelola kerangka hukum, taksonomi dokumen, dan kebijakan internal dalam satu arsip kepatuhan terpusat.',
   },
   {
-    title1: 'Turn complex laws into',
-    titleEm: 'clear answers.',
-    body: 'Turn dense statutes, policies, and reference documents into clear, query-ready legal knowledge.',
+    title1: 'Ubah pasal kompleks menjadi',
+    titleEm: 'jawaban terukur.',
+    body: 'Rangkum regulasi padat dan dokumen referensi menjadi opini hukum siap rujuk dengan sitasi pasal.',
   },
   {
-    title1: 'Navigate policies with',
-    titleEm: 'full confidence.',
-    body: 'Keep your governing regulations, internal playbooks, and audit rules aligned and accessible.',
+    title1: 'Kelola kebijakan hukum dengan',
+    titleEm: 'keyakinan penuh.',
+    body: 'Pastikan peraturan yang berlaku, pedoman internal, dan daftar uji audit selalu selaras dan mudah diakses.',
   },
   {
-    title1: 'Connect legal rules to',
-    titleEm: 'every review.',
-    body: 'Link your active agreements directly to the statutes, clauses, and benchmarks that govern them.',
+    title1: 'Hubungkan aturan hukum ke',
+    titleEm: 'setiap peninjauan.',
+    body: 'Tautkan perjanjian aktif Anda secara langsung ke peraturan, klausul, dan tolok ukur kepatuhan yang mengaturnya.',
   },
 ] as const;
 
@@ -121,14 +121,14 @@ interface NotebookRow extends ComplianceHistoryRow {
   recent_documents?: string[];
 }
 
-/* Cover art palette with matching ambient card tints. */
+/* Cover art palette with matching ambient card tints (restrained institutional spectrum, no purple). */
 const COVERS = [
-  { cls: 'cover-indigo', tint: 'ph-tint-indigo', accent: '#6f5ec7' },
-  { cls: 'cover-coral', tint: 'ph-tint-coral', accent: '#c08277' },
-  { cls: 'cover-forest', tint: 'ph-tint-forest', accent: '#3f9079' },
-  { cls: 'cover-sand', tint: 'ph-tint-sand', accent: '#caa15c' },
-  { cls: 'cover-violet', tint: 'ph-tint-violet', accent: '#7a57c4' },
-  { cls: 'cover-teal', tint: 'ph-tint-teal', accent: '#2f8a94' },
+  { cls: 'cover-chancery', tint: 'ph-tint-indigo', accent: '#2563eb' },
+  { cls: 'cover-coral', tint: 'ph-tint-coral', accent: '#b45309' },
+  { cls: 'cover-forest', tint: 'ph-tint-forest', accent: '#1e5f55' },
+  { cls: 'cover-sand', tint: 'ph-tint-sand', accent: '#a8874a' },
+  { cls: 'cover-slate', tint: 'ph-tint-slate', accent: '#334155' },
+  { cls: 'cover-teal', tint: 'ph-tint-teal', accent: '#16555e' },
 ] as const;
 
 function coverFor(id: string) {
@@ -513,7 +513,7 @@ export default function PenggunaHome() {
                         <Link
                           className="ph-card-link"
                           to={`/contracts/${doc.id}`}
-                          aria-label={t.homeCardOpen}
+                          aria-label={`${t.homeCardOpen}: ${name}`}
                           onClick={() => recordWorkspaceAccess(doc.id)}
                         />
                       </div>
@@ -591,7 +591,7 @@ export default function PenggunaHome() {
                           <Link
                             className="ph-card-link"
                             to={`/contracts/${doc.id}`}
-                            aria-label={t.homeCardOpen}
+                            aria-label={`${t.homeCardOpen}: ${name}`}
                             onClick={() => recordWorkspaceAccess(doc.id)}
                           />
                         </div>

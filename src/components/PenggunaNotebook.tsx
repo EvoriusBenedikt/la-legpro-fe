@@ -199,6 +199,22 @@ export default function PenggunaNotebook() {
   };
 
   const handleExportReport = async (doc: NotebookDocItem) => {
+    const escapeHtml = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const verdictClass = (status: unknown) => {
+      const norm = String(status ?? '').trim().toUpperCase();
+      if (norm === 'SESUAI' || norm === 'PATUH') return 'pill-pass';
+      if (norm === 'FATAL') return 'pill-fail';
+      if (norm === 'BERESIKO' || norm === 'BERISIKO') return 'pill-warn';
+      return 'pill-neutral';
+    };
+
     try {
       notify('info', `Menyiapkan laporan kepatuhan ${doc.filename}...`, 2000);
       const res = await api.get(`/api/compliance-history/${doc.id}`);
@@ -218,7 +234,7 @@ export default function PenggunaNotebook() {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Laporan Kepatuhan - ${doc.filename}</title>
+  <title>Laporan Kepatuhan - ${escapeHtml(doc.filename)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; padding: 40px; margin: 0; line-height: 1.5; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px; }
@@ -226,8 +242,8 @@ export default function PenggunaNotebook() {
     .doc-title { font-size: 22px; font-weight: 700; margin: 0 0 6px 0; }
     .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 24px; font-size: 13px; background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0; }
     .meta-item { display: flex; flex-direction: column; }
-    .meta-label { color: #64748b; font-size: 11px; font-weight: 600; text-transform: uppercase; margin-bottom: 2px; }
-    .status-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: ${stConf.bg}; color: ${stConf.color}; }
+    .meta-label { color: #475569; font-size: 11px; font-weight: 600; text-transform: uppercase; margin-bottom: 2px; }
+    .status-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: ${stConf.bg}; color: ${stConf.printColor}; }
     .section-title { font-size: 15px; font-weight: 700; color: #0f172a; margin: 24px 0 12px 0; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
     .summary-box { background: #f1f5f9; padding: 14px; border-radius: 8px; font-size: 13px; line-height: 1.6; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
@@ -237,6 +253,7 @@ export default function PenggunaNotebook() {
     .pill-pass { background: #dcfce7; color: #15803d; }
     .pill-fail { background: #fee2e2; color: #b91c1c; }
     .pill-warn { background: #fef3c7; color: #b45309; }
+    .pill-neutral { background: #e2e8f0; color: #334155; }
     @media print {
       body { padding: 16px; }
       button { display: none !important; }
@@ -247,26 +264,26 @@ export default function PenggunaNotebook() {
   <div class="header">
     <div>
       <div class="brand">LINTASARTA LEGAL ANALYZER</div>
-      <div style="font-size: 12px; color: #64748b;">Laporan Audit & Analisis Kepatuhan Kontrak</div>
+      <div style="font-size: 12px; color: #475569;">Laporan Audit &amp; Analisis Kepatuhan Kontrak</div>
     </div>
-    <div style="text-align: right; font-size: 11px; color: #64748b;">
-      <div>Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
-      <div>ID Dokumen: ${doc.id.slice(0, 8)}</div>
+    <div style="text-align: right; font-size: 11px; color: #475569;">
+      <div>Tanggal Cetak: ${escapeHtml(new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+      <div>ID Dokumen: ${escapeHtml(doc.id.slice(0, 8))}</div>
     </div>
   </div>
 
-  <h1 class="doc-title">${doc.filename}</h1>
+  <h1 class="doc-title">${escapeHtml(doc.filename)}</h1>
   <div class="meta-grid">
-    <div class="meta-item"><span class="meta-label">Pihak Terkait</span><strong>${doc.company_name || summ?.pihak_pertama || '-'} & ${summ?.pihak_kedua || '-'}</strong></div>
-    <div class="meta-item"><span class="meta-label">Status Review</span><span><span class="status-badge">${stConf.label}</span> (${stConf.desc})</span></div>
-    <div class="meta-item"><span class="meta-label">Jenis Dokumen</span><strong>${summ?.jenis_dokumen || 'Perjanjian Kerja Sama'}</strong></div>
-    <div class="meta-item"><span class="meta-label">Tingkat Risiko</span><strong>${summ?.tingkat_risiko || 'SEDANG'}</strong></div>
+    <div class="meta-item"><span class="meta-label">Pihak Terkait</span><strong>${escapeHtml(doc.company_name || summ?.pihak_pertama || '-')} &amp; ${escapeHtml(summ?.pihak_kedua || '-')}</strong></div>
+    <div class="meta-item"><span class="meta-label">Status Review</span><span><span class="status-badge">${escapeHtml(stConf.label)}</span> (${escapeHtml(stConf.desc)})</span></div>
+    <div class="meta-item"><span class="meta-label">Jenis Dokumen</span><strong>${escapeHtml(summ?.jenis_dokumen || 'Perjanjian Kerja Sama')}</strong></div>
+    <div class="meta-item"><span class="meta-label">Tingkat Risiko</span><strong>${escapeHtml(summ?.tingkat_risiko || 'SEDANG')}</strong></div>
   </div>
 
   <div class="section-title">Ringkasan Eksekutif</div>
-  <div class="summary-box">${summ?.ringkasan_eksekutif || 'Analisis kepatuhan hukum atas dokumen telah selesai dilaksanakan.'}</div>
+  <div class="summary-box">${escapeHtml(summ?.ringkasan_eksekutif || 'Analisis kepatuhan hukum atas dokumen telah selesai dilaksanakan.')}</div>
 
-  <div class="section-title">Temuan Klausul & Evaluasi Kepatuhan</div>
+  <div class="section-title">Temuan Klausul &amp; Evaluasi Kepatuhan</div>
   <table>
     <thead>
       <tr>
@@ -279,10 +296,10 @@ export default function PenggunaNotebook() {
     <tbody>
       ${findings.length > 0 ? findings.map((f: any) => `
         <tr>
-          <td><strong>${f.pasal || 'Klausul'}</strong></td>
-          <td>${f.analisis || f.isu || '-'}</td>
-          <td>${f.rekomendasi || '-'}</td>
-          <td><span class="pill-tag ${f.status === 'PATUH' ? 'pill-pass' : f.status === 'BERISIKO' ? 'pill-fail' : 'pill-warn'}">${f.status || 'DITINJAU'}</span></td>
+          <td><strong>${escapeHtml(f.pasal || 'Klausul')}</strong></td>
+          <td>${escapeHtml(f.analisis || f.isu || '-')}</td>
+          <td>${escapeHtml(f.rekomendasi || '-')}</td>
+          <td><span class="pill-tag ${verdictClass(f.status)}">${escapeHtml(f.status || 'TIDAK DIATUR')}</span></td>
         </tr>
       `).join('') : '<tr><td colspan="4" style="text-align:center; padding: 14px;">Tidak ada temuan klausul khusus.</td></tr>'}
     </tbody>
@@ -970,7 +987,7 @@ export default function PenggunaNotebook() {
                         role="row"
                         tabIndex={0}
                         className={selected ? 'nb-row selected' : 'nb-row'}
-                        aria-pressed={selected}
+                        aria-selected={selected}
                         onClick={(e) => {
                           // Phones never fire dblclick on a tap, so the
                           // desktop pattern (click = preview, double-click =
@@ -989,7 +1006,10 @@ export default function PenggunaNotebook() {
                         }}
                         onDoubleClick={() => navigate(`/contracts/${doc.id}/workspace`)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            navigate(`/contracts/${doc.id}/workspace`);
+                          } else if (e.key === ' ') {
                             e.preventDefault();
                             setSelectedId(doc.id);
                           }
@@ -1023,7 +1043,7 @@ export default function PenggunaNotebook() {
                                 style={{
                                   color: conf.color,
                                   backgroundColor: conf.bg,
-                                  borderColor: `${conf.color}40`,
+                                  borderColor: `color-mix(in srgb, ${conf.color} 28%, transparent)`,
                                 }}
                                 title={`Status Review: ${conf.label} - ${conf.desc}`}
                               >
@@ -1078,6 +1098,13 @@ export default function PenggunaNotebook() {
                     <h2 title={detail.filename}>{detail.filename}</h2>
                   </div>
                   <div className="nb-insight-actions">
+                    <Link
+                      to={`/contracts/${detail.id}/workspace`}
+                      className="nb-btn nb-btn--primary"
+                      style={{ padding: '6px 12px', fontSize: '0.78rem', textDecoration: 'none' }}
+                    >
+                      {t.homeOpenWorkspace}
+                    </Link>
                     <button
                       type="button"
                       className="nb-row-action-btn"
@@ -1248,20 +1275,33 @@ export default function PenggunaNotebook() {
         />
       )}
       {compareModalOpen && compareSource && (
-        <div className="nb-compare-overlay" onClick={() => setCompareModalOpen(false)}>
+        <div
+          className="nb-compare-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nb-compare-title"
+          onClick={() => setCompareModalOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setCompareModalOpen(false);
+            }
+          }}
+        >
           <div className="nb-compare-card" onClick={(e) => e.stopPropagation()}>
             <div className="nb-compare-head">
               <div className="nb-compare-head-title">
-                <GitCompare size={20} />
-                <h3>Bandingkan Dokumen</h3>
+                <GitCompare size={20} aria-hidden="true" />
+                <h3 id="nb-compare-title">Bandingkan Dokumen</h3>
               </div>
               <button
                 type="button"
                 className="nb-compare-close"
                 onClick={() => setCompareModalOpen(false)}
                 title="Tutup"
+                aria-label="Tutup dialog perbandingan"
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -1270,15 +1310,17 @@ export default function PenggunaNotebook() {
                 <div className="nb-compare-box">
                   <span className="nb-compare-box-label">Dokumen Basis (A)</span>
                   <div className="nb-compare-doc-badge" title={compareSource.filename}>
-                    📄 {compareSource.filename}
+                    <FileText size={14} aria-hidden="true" style={{ flexShrink: 0, verticalAlign: 'middle', marginRight: 6 }} />
+                    {compareSource.filename}
                   </div>
                 </div>
 
                 <div className="nb-compare-vs">VS</div>
 
                 <div className="nb-compare-box">
-                  <span className="nb-compare-box-label">Dokumen Pembanding (B)</span>
+                  <label htmlFor="nb-compare-target" className="nb-compare-box-label">Dokumen Pembanding (B)</label>
                   <select
+                    id="nb-compare-target"
                     className="nb-compare-select"
                     value={compareTarget?.id || ''}
                     onChange={(e) => {

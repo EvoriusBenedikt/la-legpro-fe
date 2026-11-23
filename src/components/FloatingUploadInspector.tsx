@@ -294,8 +294,15 @@ export default function FloatingUploadInspector() {
         onPointerDown={handleTabPointerDown}
         onPointerMove={handleTabPointerMove}
         onPointerUp={handleTabPointerUp}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsCollapsed(false);
+          }
+        }}
         role="button"
         tabIndex={0}
+        aria-label={locale.startsWith('id') ? `Buka inspektor proses (${pct}%)` : `Expand upload inspector (${pct}%)`}
         title={locale.startsWith('id') ? 'Tahan & geser untuk memindahkan, klik untuk buka' : 'Drag to reposition, click to expand'}
       >
         <GripVertical size={13} className="floating-tab-grip shrink-0" />
@@ -362,7 +369,7 @@ export default function FloatingUploadInspector() {
       </div>
 
       {/* Main Body */}
-      <div className="floating-inspector-body">
+      <div className="floating-inspector-body" aria-live="polite" aria-atomic="false">
         {currentJob ? (
           <div className="floating-job-content">
             <div className="floating-job-top">

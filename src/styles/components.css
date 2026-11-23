@@ -1084,11 +1084,13 @@ h6 {
   font-weight: 600;
   max-width: 100%;
 }
+
 .doc-scope-pill span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .doc-briefing-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1096,6 +1098,7 @@ h6 {
   gap: 6px;
   margin-bottom: 10px;
 }
+
 .doc-briefing-pill {
   display: inline-flex;
   align-items: center;
@@ -1108,21 +1111,25 @@ h6 {
   border: 1px solid var(--border-color);
   color: var(--text-secondary);
 }
+
 .doc-briefing-pill.is-good {
   background: rgba(16, 185, 129, 0.12);
   border-color: rgba(16, 185, 129, 0.28);
   color: #059669;
 }
+
 .doc-briefing-pill.is-warn {
   background: rgba(245, 158, 11, 0.14);
   border-color: rgba(245, 158, 11, 0.3);
   color: #b45309;
 }
+
 .doc-briefing-pill.is-danger {
   background: rgba(239, 68, 68, 0.12);
   border-color: rgba(239, 68, 68, 0.28);
   color: #dc2626;
 }
+
 .doc-suggestion-chips {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1131,11 +1138,13 @@ h6 {
   margin: 12px auto 0;
   text-align: left;
 }
+
 @media (max-width: 640px) {
   .doc-suggestion-chips {
     grid-template-columns: 1fr;
   }
 }
+
 .doc-suggestion-chip {
   display: flex;
   align-items: flex-start;
@@ -1149,22 +1158,26 @@ h6 {
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
 }
+
 .doc-suggestion-chip:hover {
   border-color: var(--accent-color);
   background: color-mix(in srgb, var(--accent-color) 6%, var(--bg-card));
   transform: translateY(-1px);
 }
+
 .doc-chip-icon {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--accent-color);
 }
+
 .doc-chip-body {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
+
 .doc-chip-body strong {
   font-size: 0.78rem;
   font-weight: 650;
@@ -1173,6 +1186,7 @@ h6 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .doc-chip-body span {
   font-size: 0.71rem;
   color: var(--text-secondary);
@@ -1180,12 +1194,14 @@ h6 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .chat-scope-bar {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
 }
+
 .chat-scope-pill {
   padding: 3px 10px;
   border-radius: 999px;
@@ -1198,17 +1214,20 @@ h6 {
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
+
 .chat-scope-pill.is-active {
   background: var(--accent-glow);
   border-color: var(--border-highlight);
   color: var(--accent-color);
 }
+
 .chat-followup-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 10px;
 }
+
 .chat-followup-chip {
   padding: 5px 11px;
   border-radius: 999px;
@@ -1221,6 +1240,7 @@ h6 {
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
+
 .chat-followup-chip:hover {
   border-color: var(--accent-color);
   color: var(--accent-color);
@@ -2939,9 +2959,9 @@ textarea.confirm-modal-input {
   text-align: center;
   cursor: pointer;
   transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
-              border-color 0.2s ease,
-              background 0.2s ease,
-              box-shadow 0.25s ease;
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.25s ease;
   font: inherit;
   color: inherit;
 }
@@ -3328,7 +3348,6 @@ textarea.confirm-modal-input {
   border-radius: 12px;
   background: var(--bg-card);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-color);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
   font-size: 0.85rem;
@@ -6021,6 +6040,7 @@ select::placeholder {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -9285,7 +9305,6 @@ button.status-chip.tax-chip:focus-visible {
   z-index: 750;
   background: var(--bg-card);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-color);
   border-radius: 12px;
   box-shadow: 0 16px 36px rgba(15, 23, 42, 0.22);
@@ -9311,6 +9330,7 @@ button.status-chip.tax-chip:focus-visible {
     opacity: 0;
     transform: scaleX(0.7) scaleY(0.85);
   }
+
   100% {
     opacity: 1;
     transform: scale(1);
@@ -9520,8 +9540,17 @@ button.status-chip.tax-chip:focus-visible {
 }
 
 @keyframes progress-gleam {
-  0%, 100% { opacity: 0.3; transform: scaleX(0.8); }
-  50% { opacity: 1; transform: scaleX(1.3); }
+
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scaleX(0.8);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scaleX(1.3);
+  }
 }
 
 .floating-job-bottom {
@@ -9567,8 +9596,17 @@ button.status-chip.tax-chip:focus-visible {
 }
 
 @keyframes pulse-dot {
-  0%, 100% { opacity: 0.4; transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1.2); }
+
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
 }
 
 /* ── Option A: Collapsed Tab stuck to edge (Draggable & Snappable) ── */
@@ -9581,7 +9619,6 @@ button.status-chip.tax-chip:focus-visible {
   padding: 8px 12px;
   background: var(--bg-card);
   backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border-color);
   cursor: grab;
   touch-action: none;

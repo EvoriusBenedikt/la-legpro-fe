@@ -99,8 +99,9 @@ export default function VerbatimLawDrawer({
               className="verbatim-close-btn"
               onClick={onClose}
               title="Tutup Naskah Regulasi (Esc)"
+              aria-label="Tutup naskah regulasi"
             >
-              <X size={18} />
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -109,7 +110,7 @@ export default function VerbatimLawDrawer({
         {citation && (
           <div className="verbatim-citation-bar">
             <span className="verbatim-citation-label">Rujukan Spesifik Temuan:</span>
-            <strong className="verbatim-citation-target">📌 {citation}</strong>
+            <strong className="verbatim-citation-target">{citation}</strong>
           </div>
         )}
 

@@ -53,6 +53,13 @@ export default function EditorRecommendationCard({
         (isDismissed ? ' ed-rec-card--dismissed' : '')
       }
       onClick={() => onSelect(recommendation.id)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelect(recommendation.id);
+        }
+      }}
+      tabIndex={0}
       role="group"
       aria-label={`${recommendation.status}: ${recommendation.pasal}`}
     >
@@ -100,10 +107,19 @@ export default function EditorRecommendationCard({
         {showOriginal && (
           <div
             className="ed-rec-orig-box"
+            role="button"
+            tabIndex={0}
             title="Klik untuk melihat teks di dokumen"
             onClick={(e) => {
               e.stopPropagation();
               onSelect(recommendation.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelect(recommendation.id);
+              }
             }}
           >
             <p className="ed-rec-orig-text">“{recommendation.originalText}”</p>

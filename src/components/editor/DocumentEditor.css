@@ -817,8 +817,8 @@
   margin: 18px 0 8px 0;
   padding: 8px 12px;
   background: var(--bg-element, #f1f5f9);
-  border-left: 3px solid var(--primary-color, #2563eb);
-  border-radius: 4px;
+  border: 1px solid var(--border-highlight, #bfdbfe);
+  border-radius: 6px;
   font-size: 0.92rem;
   color: var(--text-primary, #0f172a);
 }
@@ -826,7 +826,7 @@
 .ed-doc-workflow-swimlane {
   margin: 6px 0 12px 0;
   padding: 6px 12px;
-  background: var(--bg-canvas, #ffffff);
+  background: var(--bg-card, #ffffff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 4px;
   font-size: 0.82rem;
@@ -1630,10 +1630,12 @@
     transform: scale(0.95);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
   }
+
   70% {
     transform: scale(1);
     box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
   }
+
   100% {
     transform: scale(0.95);
     box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
@@ -2324,9 +2326,12 @@
 }
 
 @keyframes edPulseHighlight {
-  0%, 100% {
+
+  0%,
+  100% {
     box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4);
   }
+
   50% {
     box-shadow: 0 0 0 6px rgba(59, 130, 246, 0);
   }
@@ -2469,16 +2474,16 @@
 }
 
 .ed-rec-card--fatal {
-  border-left: 3px solid #ef4444;
+  border-color: rgba(220, 38, 38, 0.32);
 }
 
 .ed-rec-card--beresiko {
-  border-left: 3px solid #f59e0b;
+  border-color: rgba(217, 119, 6, 0.32);
 }
 
 .ed-rec-card--applied {
   opacity: 0.72;
-  border-left-color: #10b981;
+  border-color: rgba(5, 150, 105, 0.35);
 }
 
 .ed-rec-card--dismissed {
@@ -3342,7 +3347,7 @@
 }
 
 .ed-ver-card--latest {
-  border-left: 3px solid #10b981;
+  border-color: rgba(5, 150, 105, 0.35);
 }
 
 .ed-ver-card-head {
@@ -4090,7 +4095,7 @@
 }
 
 .ed-ver-card--latest {
-  border-left: 3px solid #10b981;
+  border-color: rgba(5, 150, 105, 0.35);
 }
 
 .ed-ver-card-head {

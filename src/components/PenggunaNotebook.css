@@ -538,10 +538,9 @@
   border-radius: 999px;
   background:
     linear-gradient(var(--bg-card), var(--bg-card)) padding-box,
-    linear-gradient(135deg, #0ea5e9 0%, #2563eb 50%, #8b5cf6 100%) border-box;
+    linear-gradient(135deg, #0ea5e9 0%, #2563eb 60%, #1d4ed8 100%) border-box;
   border: 1.5px solid transparent;
   backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: var(--text-primary);
   font: inherit;
   font-size: 0.81rem;
@@ -559,9 +558,9 @@
   transform: translateY(-1.5px);
   background:
     linear-gradient(var(--bg-element), var(--bg-element)) padding-box,
-    linear-gradient(135deg, #38bdf8 0%, #3b82f6 50%, #a855f7 100%) border-box;
+    linear-gradient(135deg, #38bdf8 0%, #2563eb 60%, #1e40af 100%) border-box;
   color: var(--accent-color);
-  box-shadow: 0 6px 24px rgba(37, 99, 235, 0.35), 0 0 16px rgba(139, 92, 246, 0.25);
+  box-shadow: 0 6px 24px rgba(37, 99, 235, 0.28);
   animation-play-state: paused;
 }
 
@@ -993,26 +992,26 @@
 .nb-paper h3 {
   max-width: 210px;
   margin: 26px 0 12px;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--font-heading);
   font-size: 1.1rem;
   line-height: 1.12;
-  font-weight: 500;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
 
 .nb-rule {
   width: 44px;
   height: 3px;
   border-radius: 2px;
-  background: #d9534f;
+  background: var(--accent-color);
 }
 
 .nb-paper p {
   max-width: 280px;
   margin: 14px 0 0;
-  color: #625c62;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 0.72rem;
+  color: #475569;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
   line-height: 1.6;
 }
 
@@ -1372,7 +1371,6 @@
   z-index: 9999;
   background: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1399,9 +1397,18 @@
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 16px;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 24px 48px rgba(15, 23, 42, 0.25);
   overflow: hidden;
   animation: nbModalScaleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .nb-add-btn,
+  .nb-compare-overlay,
+  .nb-compare-card {
+    animation: none;
+  }
 }
 
 @keyframes nbModalScaleIn {

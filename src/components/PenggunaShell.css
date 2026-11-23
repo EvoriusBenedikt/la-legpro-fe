@@ -39,6 +39,7 @@
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-color);
 }
+
 .ph-brand {
   display: inline-flex;
   align-items: center;
@@ -47,14 +48,26 @@
   color: var(--text-primary);
   flex: 0 0 auto;
 }
-.ph-brand-logo { width: 30px; height: 30px; object-fit: contain; }
-.ph-brand-name { font-weight: 700; letter-spacing: -0.02em; font-size: 1.02rem; }
+
+.ph-brand-logo {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.ph-brand-name {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 1.02rem;
+}
+
 .ph-topbar-divider {
   width: 1px;
   height: 26px;
   background: var(--border-color);
   flex: 0 0 auto;
 }
+
 .ph-topbar-actions {
   display: flex;
   align-items: center;
@@ -152,15 +165,15 @@
 }
 
 .ph-crumb-btn:hover {
-  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+  background: var(--bg-element);
   color: var(--text-primary);
   border-color: var(--border-color);
 }
 
 .ph-crumb-btn--danger:hover {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.25);
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--danger-text);
+  border-color: rgba(220, 38, 38, 0.25);
 }
 
 /* search + icon buttons */
@@ -176,7 +189,11 @@
   color: var(--text-secondary);
   transition: border-color 0.2s ease;
 }
-.ph-search:focus-within { border-color: var(--border-highlight); }
+
+.ph-search:focus-within {
+  border-color: var(--border-highlight);
+}
+
 .ph-search input {
   flex: 1;
   min-width: 0;
@@ -187,7 +204,12 @@
   font-size: 0.86rem;
   outline: none;
 }
-.ph-search input::placeholder { color: var(--text-secondary); opacity: 0.8; }
+
+.ph-search input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+
 .ph-clear {
   display: inline-flex;
   border: none;
@@ -197,7 +219,11 @@
   padding: 2px;
   border-radius: 6px;
 }
-.ph-clear:hover { color: var(--text-primary); }
+
+.ph-clear:hover {
+  color: var(--text-primary);
+}
+
 .ph-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -211,10 +237,17 @@
   cursor: pointer;
   flex: 0 0 auto;
 }
-.ph-icon-btn:hover { border-color: var(--border-highlight); }
+
+.ph-icon-btn:hover {
+  border-color: var(--border-highlight);
+}
 
 /* Notification dock reuse: turn the sidebar-row bell into a topbar icon. */
-.ph-dock-slot { flex: 0 0 auto; display: inline-flex; }
+.ph-dock-slot {
+  flex: 0 0 auto;
+  display: inline-flex;
+}
+
 .ph-dock-slot .notif-trigger {
   width: 38px;
   height: 38px;
@@ -225,8 +258,15 @@
   background: var(--bg-element);
   color: var(--text-primary);
 }
-.ph-dock-slot .notif-trigger:hover { border-color: var(--border-highlight); }
-.ph-dock-slot .notif-trigger .sb-label { display: none; }
+
+.ph-dock-slot .notif-trigger:hover {
+  border-color: var(--border-highlight);
+}
+
+.ph-dock-slot .notif-trigger .sb-label {
+  display: none;
+}
+
 .ph-dock-slot .notif-trigger .notif-badge {
   position: absolute;
   top: -5px;
@@ -253,7 +293,11 @@
   color: var(--text-primary);
   flex: 0 0 auto;
 }
-.ph-avatar:hover { border-color: var(--border-highlight); }
+
+.ph-avatar:hover {
+  border-color: var(--border-highlight);
+}
+
 .ph-avatar-initials {
   display: inline-flex;
   align-items: center;
@@ -261,12 +305,13 @@
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  background: var(--gradient-brand);
+  background: var(--accent-color);
   color: #fff;
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
+
 .ph-avatar-name {
   max-width: 130px;
   overflow: hidden;
@@ -292,7 +337,9 @@
    clickable trail; phones drop the trail and get a back arrow inside the
    page content, next to the section kicker (pages render PenggunaBackButton).
    Sized for the kicker line, not the topbar. */
-.ph-back { display: none; }
+.ph-back {
+  display: none;
+}
 
 /* responsive: topbar/footer chrome only.
    Phone policy (2026-10-26, user request): the trail is REPLACED by a back
@@ -301,8 +348,17 @@
    Redundancy stays trimmed: avatar collapses to initials, account gear
    dropped (the avatar pill links the same /account). */
 @media (max-width: 680px) {
-  .ph-topbar { gap: 8px; padding: 8px 12px; }
-  .ph-topbar-divider, .ph-search, .ph-crumbs { display: none; }
+  .ph-topbar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .ph-topbar-divider,
+  .ph-search,
+  .ph-crumbs {
+    display: none;
+  }
+
   .ph-back {
     display: inline-flex;
     align-items: center;
@@ -317,19 +373,55 @@
     color: var(--text-primary);
     cursor: pointer;
   }
-  .ph-back:hover { border-color: var(--border-highlight); }
-  .ph-back:active { transform: scale(0.95); }
-  .ph-brand-name { font-size: 0.95rem; }
-  .ph-account-gear { display: none; }
-  .ph-icon-btn, .ph-dock-slot .notif-trigger { width: 40px; height: 40px; }
-  .ph-avatar { padding: 5px; }
-  .ph-avatar-name { display: none; }
-  .ph-avatar-initials { width: 30px; height: 30px; font-size: 0.7rem; }
-  .ph-footer { flex-direction: column; gap: 4px; padding-bottom: 22px; }
+
+  .ph-back:hover {
+    border-color: var(--border-highlight);
+  }
+
+  .ph-back:active {
+    transform: scale(0.95);
+  }
+
+  .ph-brand-name {
+    font-size: 0.95rem;
+  }
+
+  .ph-account-gear {
+    display: none;
+  }
+
+  .ph-icon-btn,
+  .ph-dock-slot .notif-trigger {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ph-avatar {
+    padding: 5px;
+  }
+
+  .ph-avatar-name {
+    display: none;
+  }
+
+  .ph-avatar-initials {
+    width: 30px;
+    height: 30px;
+    font-size: 0.7rem;
+  }
+
+  .ph-footer {
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 22px;
+  }
 }
+
 /* Very narrow phones: logo-only brand frees the trail to breathe. */
 @media (max-width: 430px) {
-  .ph-brand-name { display: none; }
+  .ph-brand-name {
+    display: none;
+  }
 }
 
 /* ── bottom action dock (mobile only) ──
@@ -349,9 +441,13 @@
   gap: 10px;
   max-width: calc(100vw - 32px);
 }
+
 @media (max-width: 680px) {
-  .ph-dock { display: flex; }
+  .ph-dock {
+    display: flex;
+  }
 }
+
 .ph-dock-pill {
   display: inline-flex;
   align-items: center;
@@ -372,6 +468,7 @@
   font-family: inherit;
   box-shadow: 0 12px 32px -10px rgba(15, 23, 42, 0.5);
 }
+
 /* One line always: a squeezed pill (UI-scale + wide font overrides) previously
    reflowed its label into a 3-line blob overlapping the page behind it. */
 .ph-dock-pill-label {
@@ -380,9 +477,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ph-dock-pill:active { transform: scale(0.97); }
+
+.ph-dock-pill:active {
+  transform: scale(0.97);
+}
+
 .ph-dock-pill--primary {
   border: none;
-  background: var(--gradient-brand);
+  background: var(--accent-color);
   color: #fff;
 }

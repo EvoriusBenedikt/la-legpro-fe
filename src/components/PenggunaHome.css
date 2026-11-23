@@ -71,9 +71,9 @@
   flex-direction: row;
   align-items: center;
   gap: 7px;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.2);
-  color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: var(--success-text);
   padding: 5px 11px;
   border-radius: 999px;
   font-weight: 600;
@@ -129,8 +129,8 @@
   font-weight: 600;
 }
 .ph-hero h1 em {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-weight: 400;
+  font-family: var(--font-heading);
+  font-weight: 500;
   font-style: italic;
   color: var(--accent-color);
   letter-spacing: -0.03em;
@@ -186,6 +186,9 @@
   .ph-hero-em,
   .ph-hero-sub {
     animation: phQuietFade 150ms ease both;
+  }
+  .ph-stat-dot {
+    animation: none;
   }
 }
 .ph-button {
@@ -293,11 +296,11 @@
   bottom: -96px;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.12) 0 42%, transparent 43%);
 }
-.cover-indigo { background: linear-gradient(118deg, #3b2f7d, #6f5ec7 52%, #9b8cd9); }
+.cover-chancery { background: linear-gradient(118deg, #1e3a8a, #2563eb 52%, #60a5fa); }
 .cover-coral { background: linear-gradient(118deg, #8f4f57, #c08277 52%, #d9a08e); }
 .cover-forest { background: linear-gradient(118deg, #1e5f55, #3f9079 52%, #8fc3a5); }
 .cover-sand { background: linear-gradient(118deg, #a8874a, #caa15c 52%, #e0c98f); }
-.cover-violet { background: linear-gradient(118deg, #473082, #7a57c4 52%, #ac96dd); }
+.cover-slate { background: linear-gradient(118deg, #1e293b, #334155 52%, #64748b); }
 .cover-teal { background: linear-gradient(118deg, #16555e, #2f8a94 52%, #7fb9c2); }
 .ph-cover-glyph { font-size: 19px; z-index: 1; }
 .ph-cover-label {

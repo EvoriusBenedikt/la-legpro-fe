@@ -49,8 +49,8 @@
   color: var(--text-primary);
 }
 .pcm-hero h1 em {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-weight: 400;
+  font-family: var(--font-heading);
+  font-weight: 500;
   font-style: italic;
   color: var(--accent-color);
   letter-spacing: -0.03em;

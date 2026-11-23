@@ -50,6 +50,13 @@ export default function EditorSuggestionCard({
         borderLeftColor: theme.border,
       }}
       onClick={() => onSelect(change.id)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelect(change.id);
+        }
+      }}
+      tabIndex={0}
       role="group"
       aria-label={`${typeLabel}: ${change.author}`}
     >

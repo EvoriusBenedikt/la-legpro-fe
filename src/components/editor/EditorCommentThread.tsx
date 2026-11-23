@@ -55,6 +55,13 @@ export default function EditorCommentThread({
       }
       style={topOffset !== undefined ? { top: `${topOffset}px` } : undefined}
       onClick={() => onSelect(comment.id)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelect(comment.id);
+        }
+      }}
+      tabIndex={0}
       role="group"
       aria-label={`${comment.author_name}: ${comment.comment_text}`}
     >
@@ -89,8 +96,8 @@ export default function EditorCommentThread({
             <button
               type="button"
               className="ed-gdoc-icon-btn"
-              title="More options"
-              aria-label="More options"
+              title="Opsi lainnya"
+              aria-label="Opsi lainnya"
               onClick={() => setMenuOpen((o) => !o)}
             >
               <MoreVertical size={14} aria-hidden="true" />

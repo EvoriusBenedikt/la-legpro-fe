@@ -58,6 +58,13 @@ export default function EditorCommentCard({
         (comment.resolved ? ' ed-comment-card--resolved' : '')
       }
       onClick={() => onSelect(comment.id)}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelect(comment.id);
+        }
+      }}
+      tabIndex={0}
       role="group"
       aria-label={`${comment.author_name}: ${comment.comment_text}`}
     >
