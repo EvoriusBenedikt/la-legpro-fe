@@ -27,6 +27,7 @@ const TaxonomyManager = React.lazy(() => import('./components/TaxonomyManager'))
 const ScraperConfig = React.lazy(() => import('./components/ScraperConfig'));
 const LandingPage = React.lazy(() => import('./components/LandingPage'));
 const AuthLegacy = React.lazy(() => import('./components/AuthLegacy'));
+const SsoCallback = React.lazy(() => import('./components/SsoCallback'));
 /* FEAT phase-1 (2026-10-23): pengguna-only home dashboard; other roles
    never import it. */
 const PenggunaHome = React.lazy(() => import('./components/PenggunaHome'));
@@ -136,6 +137,7 @@ function App() {
         <RouteErrorBoundary key={location.pathname}>
           <Routes>
             <Route path="/login" element={<Auth />} />
+            <Route path="/sso/callback" element={<SsoCallback />} />
             {LEGACY_LOGIN && <Route path="/login/legacy" element={<AuthLegacy />} />}
             <Route path="/" element={<LandingPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

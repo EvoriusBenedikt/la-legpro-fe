@@ -33,3 +33,334 @@
   outline: 2px solid var(--accent-color) !important;
   outline-offset: 2px;
 }
+
+/* ── Shared Motion Contract (2026-11-25) ── */
+:root {
+  --ease-crisp: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes previewFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-preview-fade {
+  animation: previewFadeIn 150ms var(--ease-crisp) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-preview-fade {
+    animation: none;
+  }
+}
+
+/* ── Tutorial Spotlight & Step Choreography (2026-11-25) ── */
+@keyframes spotlightRingPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.38);
+  }
+
+  70% {
+    box-shadow: 0 0 0 10px rgba(37, 99, 235, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 10px rgba(37, 99, 235, 0);
+  }
+}
+
+@keyframes tourStepNext {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tourStepBack {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-spotlight-pulse {
+  animation: spotlightRingPulse 2.4s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+.animate-tour-next {
+  animation: tourStepNext 150ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-tour-back {
+  animation: tourStepBack 150ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+[data-reduce-motion="true"] .animate-spotlight-pulse,
+[data-reduce-motion="true"] .animate-tour-next,
+[data-reduce-motion="true"] .animate-tour-back {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .animate-spotlight-pulse,
+  .animate-tour-next,
+  .animate-tour-back {
+    animation: none;
+  }
+}
+
+/* ── Dark Mode Toggle Pack: Portal Open View Transition (2026-11-25) ── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+html.theme-fading,
+html.theme-fading * {
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease !important;
+}
+
+@keyframes themeIconPop {
+  from {
+    opacity: 0.7;
+    transform: scale(0.85) rotate(-30deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.theme-icon-pop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: themeIconPop 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-reduce-motion="true"] .theme-icon-pop {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-icon-pop {
+    animation: none;
+  }
+}
+
+/* =========================================================
+   Button Icon Micro-Interactions (2026-11-25)
+   Bucket 1: One-shot @keyframes on .group:hover / :focus-visible
+   Bucket 2: Reversible 2-state transitions on .group:hover
+   ========================================================= */
+@keyframes iconBellRing {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  20% {
+    transform: rotate(14deg);
+  }
+
+  45% {
+    transform: rotate(-12deg);
+  }
+
+  70% {
+    transform: rotate(6deg);
+  }
+
+  88% {
+    transform: rotate(-3deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes iconSparkleTwinkle {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+
+  40% {
+    transform: scale(1.16) rotate(12deg);
+  }
+
+  75% {
+    transform: scale(0.96) rotate(-4deg);
+  }
+
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes iconPencilFlick {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  35% {
+    transform: rotate(-12deg);
+  }
+
+  70% {
+    transform: rotate(4deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes iconTrashWiggle {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  30% {
+    transform: rotate(-8deg);
+  }
+
+  65% {
+    transform: rotate(6deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-bell-ring,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-bell-ring {
+    transform-origin: 50% 15%;
+    animation: iconBellRing 480ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1)) 1;
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-sparkle-twinkle,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-sparkle-twinkle {
+    transform-origin: 50% 50%;
+    animation: iconSparkleTwinkle 380ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1)) 1;
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-pencil-flick,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-pencil-flick {
+    transform-origin: 15% 85%;
+    animation: iconPencilFlick 300ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1)) 1;
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-trash-wiggle,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-trash-wiggle {
+    transform-origin: 50% 80%;
+    animation: iconTrashWiggle 280ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1)) 1;
+  }
+
+  /* Reversible 2-state icon transitions */
+  :root:not([data-reduce-motion="true"]) .icon-gear-turn {
+    transition: transform 250ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-gear-turn,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-gear-turn {
+    transform: rotate(45deg);
+  }
+
+  :root:not([data-reduce-motion="true"]) .icon-plus-spin {
+    transition: transform 200ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-plus-spin,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-plus-spin {
+    transform: rotate(90deg);
+  }
+
+  :root:not([data-reduce-motion="true"]) .icon-theme-moon,
+  :root:not([data-reduce-motion="true"]) .icon-theme-sun {
+    transition: transform 220ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-theme-moon,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-theme-moon {
+    transform: rotate(-12deg) scale(1.05);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-theme-sun,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-theme-sun {
+    transform: rotate(45deg);
+  }
+
+  :root:not([data-reduce-motion="true"]) .icon-arrow-right,
+  :root:not([data-reduce-motion="true"]) .icon-arrow-left,
+  :root:not([data-reduce-motion="true"]) .icon-arrow-down,
+  :root:not([data-reduce-motion="true"]) .icon-arrow-up,
+  :root:not([data-reduce-motion="true"]) .icon-scale-up,
+  :root:not([data-reduce-motion="true"]) .icon-avatar-pop {
+    transition: transform 150ms var(--ease-crisp, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-arrow-right,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-arrow-right {
+    transform: translateX(4px);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-arrow-left,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-arrow-left {
+    transform: translateX(-2px);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-arrow-down,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-arrow-down {
+    transform: translateY(2px);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-arrow-up,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-arrow-up {
+    transform: translateY(-2px);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-scale-up,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-scale-up {
+    transform: scale(1.1);
+  }
+
+  :root:not([data-reduce-motion="true"]) .group:hover .icon-avatar-pop,
+  :root:not([data-reduce-motion="true"]) .group:focus-visible .icon-avatar-pop {
+    transform: scale(1.05);
+  }
+
+  :root:not([data-reduce-motion="true"]) .btn-press-cue:active {
+    transform: scale(0.98);
+  }
+}

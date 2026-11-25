@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowLeft, Bold, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
+  AlertTriangle, ArrowLeft, Bold, BookOpen, Check, CheckCircle2, ClipboardPaste, ClipboardType, Clock, Columns2, Copy, Download,
   FilePlus2, GitCompareArrows, Italic, Lightbulb, Link2, MessageSquarePlus, MoreHorizontal, Redo2,
   RemoveFormatting, RotateCcw, Save, Scissors, Search, ShieldCheck, Sparkles, Table2, TextSelect, Underline,
   Undo2, Users, X,
 } from 'lucide-react';
+import BilingualGlossaryPanel from './BilingualGlossaryPanel';
 import type { ComplianceResult, ComplianceSummary } from '../ComplianceResultsViewer';
 import { fill, useStrings } from '../../i18n';
 import { useAuth } from '../../hooks/useAuth';
@@ -293,6 +294,107 @@ export default function DocumentEditor({
   });
   const [activeChangeId, setActiveChangeId] = useState<string | null>(null);
 
+  /* Resizable right sidebar (Review Rail) */
+  const A4_WIDTH_PX = 794;
+  const [canvasFitScale, setCanvasFitScale] = useState<number>(1);
+  const RAIL_MIN_WIDTH = 260;
+  const RAIL_DEFAULT_WIDTH = 320;
+  const RAIL_STORAGE_KEY = 'la_editor_rail_width';
+
+  const getRailMaxWidth = useCallback(() => {
+    if (typeof window === 'undefined') return 720;
+    return Math.max(360, Math.min(800, window.innerWidth - 360));
+  }, []);
+
+  const [railWidth, setRailWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(RAIL_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= RAIL_MIN_WIDTH) {
+        const max = typeof window !== 'undefined'
+          ? Math.max(360, Math.min(800, window.innerWidth - 360))
+          : 720;
+        return Math.min(saved, max);
+      }
+    } catch {
+      /* noop */
+    }
+    return RAIL_DEFAULT_WIDTH;
+  });
+  const [isResizingRail, setIsResizingRail] = useState(false);
+
+  const handleRailResizeStart = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = railWidth;
+      let latestWidth = startWidth;
+
+      setIsResizingRail(true);
+      document.body.style.cursor = 'col-resize';
+
+      const onPointerMove = (moveEvent: PointerEvent) => {
+        const delta = startX - moveEvent.clientX;
+        const maxWidth = getRailMaxWidth();
+        latestWidth = Math.round(Math.max(RAIL_MIN_WIDTH, Math.min(maxWidth, startWidth + delta)));
+        setRailWidth(latestWidth);
+      };
+
+      const onPointerUp = () => {
+        setIsResizingRail(false);
+        document.body.style.cursor = '';
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        try {
+          localStorage.setItem(RAIL_STORAGE_KEY, String(latestWidth));
+        } catch {
+          /* noop */
+        }
+      };
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [railWidth, getRailMaxWidth]
+  );
+
+  const handleRailResizeReset = useCallback(() => {
+    setRailWidth(RAIL_DEFAULT_WIDTH);
+    try {
+      localStorage.setItem(RAIL_STORAGE_KEY, String(RAIL_DEFAULT_WIDTH));
+    } catch {
+      /* noop */
+    }
+  }, []);
+
+  const handleRailResizeKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const step = e.shiftKey ? 40 : 20;
+      const maxWidth = getRailMaxWidth();
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setRailWidth((prev) => {
+          const next = Math.min(maxWidth, prev + step);
+          try { localStorage.setItem(RAIL_STORAGE_KEY, String(next)); } catch { /* noop */ }
+          return next;
+        });
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setRailWidth((prev) => {
+          const next = Math.max(RAIL_MIN_WIDTH, prev - step);
+          try { localStorage.setItem(RAIL_STORAGE_KEY, String(next)); } catch { /* noop */ }
+          return next;
+        });
+      } else if (e.key === 'Home' || e.key === 'Enter') {
+        e.preventDefault();
+        handleRailResizeReset();
+      }
+    },
+    [getRailMaxWidth, handleRailResizeReset]
+  );
+
   const isReadOnly = false;
   const localCacheKey = `la_editor_draft:${reportId}`;
   const localCommentsKey = `la_editor_comments:${reportId}`;
@@ -332,19 +434,44 @@ export default function DocumentEditor({
 
   /* Phase 5: Split PDF comparison, AI Assistant, and Compliance Re-check state */
   const [splitPdfOpen, setSplitPdfOpen] = useState(false);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateScale = () => {
+      const style = window.getComputedStyle(el);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const available = el.clientWidth - padX;
+      if (available > 0 && available < A4_WIDTH_PX) {
+        setCanvasFitScale(Math.max(0.35, available / A4_WIDTH_PX));
+      } else {
+        setCanvasFitScale(1);
+      }
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [splitPdfOpen]);
   const [splitDocxBuffer, setSplitDocxBuffer] = useState<ArrayBuffer | null>(null);
+  const [splitDocxError, setSplitDocxError] = useState<string | null>(null);
   const isDocx = filename.toLowerCase().endsWith('.docx') || filename.toLowerCase().endsWith('.doc');
 
   useEffect(() => {
     if (!splitPdfOpen || !pdfPreviewUrl || !isDocx) return;
     let cancelled = false;
+    setSplitDocxError(null);
     fetch(pdfPreviewUrl)
-      .then((res) => res.arrayBuffer())
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
       .then((buf) => {
         if (!cancelled) setSplitDocxBuffer(buf);
       })
       .catch((err) => {
         console.error('Failed to load split docx buffer:', err);
+        if (!cancelled) setSplitDocxError('Failed to load original DOCX preview.');
       });
     return () => {
       cancelled = true;
@@ -425,6 +552,7 @@ export default function DocumentEditor({
     explanation: string;
   }>>([]);
   const [discrepancyOpen, setDiscrepancyOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [draftVersion, setDraftVersion] = useState<number>(1);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -2160,6 +2288,16 @@ export default function DocumentEditor({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                className={`ed-bilingual-btn${glossaryOpen ? ' is-active' : ''}`}
+                onClick={() => setGlossaryOpen((v) => !v)}
+                title="Bilingual Terminology Glossary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '4px 9px' }}
+              >
+                <BookOpen size={14} aria-hidden="true" />
+                Glossary
+              </button>
               {isBorderless && (
                 <button
                   type="button"
@@ -2468,16 +2606,29 @@ export default function DocumentEditor({
       )}
 
       {/* Main Split Workspace (Optional Original PDF + A4 Paper Canvas + Review Rail) */}
-      <div className={'ed-workspace' + (splitPdfOpen && pdfPreviewUrl ? ' ed-workspace--split' : '')}>
+      <div
+        className={
+          'ed-workspace' +
+          (splitPdfOpen && pdfPreviewUrl ? ' ed-workspace--split' : '') +
+          (isResizingRail ? ' ed-workspace--resizing' : '')
+        }
+        style={{ '--ed-rail-width': `${railWidth}px` } as React.CSSProperties}
+      >
         {splitPdfOpen && pdfPreviewUrl && (
           <div className="ed-split-pdf">
-            {isDocx && splitDocxBuffer ? (
-              <DocxViewer data={splitDocxBuffer} className="ed-split-frame" filename={filename} />
+            {isDocx ? (
+              splitDocxBuffer ? (
+                <DocxViewer data={splitDocxBuffer} className="ed-split-frame" filename={filename} />
+              ) : (
+                <div className="ed-split-loading">
+                  {splitDocxError ?? 'Loading original DOCX...'}
+                </div>
+              )
             ) : (
               <iframe
                 className="ed-split-frame"
                 src={pdfPreviewUrl}
-                title={`${isDocx ? 'Original DOCX' : t.wsPdfViewer}: ${filename}`}
+                title={`${t.wsPdfViewer}: ${filename}`}
               />
             )}
           </div>
@@ -2488,13 +2639,17 @@ export default function DocumentEditor({
           className="ed-canvas-scroll"
           onClick={handleCanvasClick}
         >
+          {(() => {
+            const effectiveZoom = Math.round(activeFormat.zoom * canvasFitScale);
+            const isScaledPaper = effectiveZoom !== 100;
+            return (
           <div
             className="ed-canvas-layout"
-            style={activeFormat.zoom > 100 ? { width: 'max-content', minWidth: '100%' } : undefined}
+            style={effectiveZoom > 100 ? { width: 'max-content', minWidth: '100%' } : undefined}
           >
             <div
               className="ed-paper-container"
-              style={activeFormat.zoom !== 100 ? { maxWidth: 'none', width: 'auto', flex: '0 0 auto' } : undefined}
+              style={isScaledPaper ? { maxWidth: 'none', width: 'auto', flex: '0 0 auto' } : undefined}
             >
               {isLoadingDraft && !history.length && (
                 <div
@@ -2541,8 +2696,8 @@ export default function DocumentEditor({
                 onContextMenu={handlePaperContextMenu}
                 style={{
                   display: isLoadingDraft && !history.length ? 'none' : 'block',
-                  width: activeFormat.zoom !== 100 ? '794px' : undefined,
-                  zoom: activeFormat.zoom !== 100 ? `${activeFormat.zoom}%` : undefined,
+                  width: `${A4_WIDTH_PX}px`,
+                  zoom: isScaledPaper ? `${effectiveZoom}%` : undefined,
                   fontFamily: activeFormat.fontFamily,
                   lineHeight: activeFormat.lineSpacing,
                 }}
@@ -2573,9 +2728,24 @@ export default function DocumentEditor({
               onSubmitPending={() => void handleSubmitPendingComment()}
             />
           </div>
+            );
+          })()}
         </div>
 
         <aside className="ed-rail" aria-label={t.edTitle}>
+          <div
+            className={'ed-rail-resizer' + (isResizingRail ? ' ed-rail-resizer--active' : '')}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={RAIL_MIN_WIDTH}
+            aria-valuenow={railWidth}
+            tabIndex={0}
+            title="Drag to resize sidebar (double-click to reset)"
+            onPointerDown={handleRailResizeStart}
+            onDoubleClick={handleRailResizeReset}
+            onKeyDown={handleRailResizeKeyDown}
+          />
           <div className="ed-rail-tabs" role="tablist">
             <button
               type="button"
@@ -2772,6 +2942,74 @@ export default function DocumentEditor({
           activePresence={activePresence}
           onUpdated={(next) => setCollaborators(next)}
           onClose={() => setCollaboratorsModalOpen(false)}
+        />
+      )}
+
+      {isBilingual && (
+        <BilingualGlossaryPanel
+          isOpen={glossaryOpen}
+          onClose={() => setGlossaryOpen(false)}
+          reportId={reportId}
+          getEditorHtml={() => paperRef.current?.innerHTML || ''}
+          onJumpToRow={(segmentIndex, enSnippet, idSnippet) => {
+            const root = paperRef.current;
+            if (!root) return;
+            const norm = (s: string) =>
+              s
+                .replace(/[…]/g, '')
+                .replace(/[‘’]/g, "'")
+                .replace(/[“”]/g, '"')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+            const enNeedle = norm(enSnippet).slice(0, 50);
+            const idNeedle = norm(idSnippet).slice(0, 50);
+
+            const rows = Array.from(
+              root.querySelectorAll('table.bilingual-contract-table tr, table tr')
+            ) as HTMLElement[];
+
+            let target: HTMLElement | undefined;
+            if (enNeedle.length >= 10 || idNeedle.length >= 10) {
+              target = rows.find((tr) => {
+                const txt = norm(tr.textContent || '');
+                return (
+                  (enNeedle.length >= 10 && txt.includes(enNeedle)) ||
+                  (idNeedle.length >= 10 && txt.includes(idNeedle))
+                );
+              });
+            }
+            if (!target) {
+              target = rows[segmentIndex];
+            }
+            if (!target) return;
+
+            if (window.innerWidth < 960) {
+              setGlossaryOpen(false);
+            }
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const cells = Array.from(target.querySelectorAll('td, th')) as HTMLElement[];
+            const targets = cells.length > 0 ? cells : [target];
+            const prevStyles = targets.map((el) => ({
+              el,
+              bg: el.style.backgroundColor,
+              outline: el.style.outline,
+              transition: el.style.transition,
+            }));
+            for (const el of targets) {
+              el.style.transition = 'background-color 200ms ease';
+              el.style.backgroundColor = 'rgba(245, 158, 11, 0.24)';
+            }
+            target.style.outline = '2px solid #f59e0b';
+            window.setTimeout(() => {
+              for (const p of prevStyles) {
+                p.el.style.backgroundColor = p.bg;
+                p.el.style.outline = p.outline;
+                p.el.style.transition = p.transition;
+              }
+              target!.style.outline = '';
+            }, 2400);
+          }}
         />
       )}
     </div>

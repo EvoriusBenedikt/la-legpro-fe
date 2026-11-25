@@ -122,6 +122,62 @@ interface NotebookRow extends ComplianceHistoryRow {
   description?: string;
   icon?: string;
   recent_documents?: string[];
+  fatal_count?: number;
+  risk_count?: number;
+  sesuai_count?: number;
+  total_clauses?: number;
+}
+
+function formatRelativeTime(iso: string | null | undefined, locale: string, fallback: string): string {
+  if (!iso) return fallback;
+  const normalized = iso.includes('T') ? iso : iso.replace(' ', 'T');
+  const ts = Date.parse(normalized);
+  if (Number.isNaN(ts)) return fallback;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  const isId = locale.startsWith('id');
+  if (diffSec < 60) return isId ? 'Baru saja' : 'Just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return isId ? `${mins}m lalu` : `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return isId ? `${hrs}j lalu` : `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return isId ? `${days}h lalu` : `${days}d ago`;
+  return fallback;
+}
+
+function getWorkspaceStatusBadge(doc: NotebookRow, isId: boolean): { cls: string; label: string } {
+  const fatal = doc.fatal_count ?? 0;
+  const risk = doc.risk_count ?? 0;
+  const clauses = doc.total_clauses ?? 0;
+  const totalRisks = fatal + risk;
+  if (fatal > 0) {
+    return {
+      cls: 'ph-risk-pill ph-risk-pill--fatal',
+      label: isId ? `${totalRisks} Risiko` : `${totalRisks} ${totalRisks === 1 ? 'Risk' : 'Risks'}`,
+    };
+  }
+  if (risk > 0) {
+    return {
+      cls: 'ph-risk-pill ph-risk-pill--warn',
+      label: isId ? `${risk} Risiko` : `${risk} ${risk === 1 ? 'Risk' : 'Risks'}`,
+    };
+  }
+  if (clauses > 0) {
+    return {
+      cls: 'ph-risk-pill ph-risk-pill--ok',
+      label: isId ? 'Patuh' : 'Compliant',
+    };
+  }
+  if ((doc.document_count || 0) > 0) {
+    return {
+      cls: 'ph-risk-pill ph-risk-pill--analyzed',
+      label: isId ? 'Dianalisis AI' : 'AI Analyzed',
+    };
+  }
+  return {
+    cls: 'ph-risk-pill ph-risk-pill--empty',
+    label: isId ? 'Kosong' : 'Empty',
+  };
 }
 
 /* Cover art palette with matching ambient card tints (restrained institutional spectrum, no purple). */
@@ -167,7 +223,8 @@ function handleMenuKeys(e: ReactKeyboardEvent<HTMLElement>) {
 
 export default function PenggunaHome() {
   const t = useStrings();
-  const { formatDate, formatNumber } = useDateFormatters();
+  const { formatDate, formatNumber, locale } = useDateFormatters();
+  const isIdLocale = locale.startsWith('id');
   const { subscribe, notify } = useContractUpload();
   const [documents, setDocuments] = useState<NotebookRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -355,6 +412,49 @@ export default function PenggunaHome() {
   const totalContracts = useMemo(() => {
     return effectiveDocuments.reduce((sum, d) => sum + (d.document_count || 0), 0);
   }, [effectiveDocuments]);
+  const totalHighRisks = useMemo(() => {
+    return effectiveDocuments.reduce((sum, d) => sum + (d.fatal_count || 0) + (d.risk_count || 0), 0);
+  }, [effectiveDocuments]);
+  const totalClausesReviewed = useMemo(() => {
+    return effectiveDocuments.reduce((sum, d) => sum + (d.total_clauses || 0), 0);
+  }, [effectiveDocuments]);
+
+  // 60fps cursor-reactive spotlight + Legal Pulse border catchlight via CSS variables (zero React re-renders)
+  const heroRef = useRef<HTMLElement>(null);
+  const bentoRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const handleHeroMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const hero = heroRef.current;
+      if (!hero) return;
+      const hr = hero.getBoundingClientRect();
+      hero.style.setProperty('--mouse-x', `${clientX - hr.left}px`);
+      hero.style.setProperty('--mouse-y', `${clientY - hr.top}px`);
+      hero.style.setProperty('--spotlight-opacity', '1');
+
+      const bento = bentoRef.current;
+      if (bento) {
+        const br = bento.getBoundingClientRect();
+        bento.style.setProperty('--bento-x', `${clientX - br.left}px`);
+        bento.style.setProperty('--bento-y', `${clientY - br.top}px`);
+      }
+    });
+  };
+
+  const handleHeroMouseLeave = () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    heroRef.current?.style.setProperty('--spotlight-opacity', '0');
+  };
 
   const loadingPanel = isLoading ? (
     <LoadingOrb className="loading-orb--padded" label={t.homeLoading} />
@@ -395,8 +495,13 @@ export default function PenggunaHome() {
       }}
     >
       <main className="ph-main">
-        {/* Hero — paired headline + subtext chosen once per login session */}
-        <section className="ph-hero">
+        {/* Hero — 2-column tinted architectural banner + cursor-reactive spotlight + Legal Pulse Bento */}
+        <section
+          ref={heroRef}
+          className="ph-hero"
+          onMouseMove={handleHeroMouseMove}
+          onMouseLeave={handleHeroMouseLeave}
+        >
           <div className="ph-hero-copy">
             <span className="ph-eyebrow"><Sparkles size={14} aria-hidden="true" /> {t.homeEyebrow}</span>
             <h1>
@@ -405,33 +510,46 @@ export default function PenggunaHome() {
               <em className="ph-hero-em">{heroPair.titleEm}</em>
             </h1>
             <p className="ph-body ph-hero-sub">{heroPair.body}</p>
+            <div className="ph-hero-actions">
+              <button
+                className="group btn-press-cue ph-button ph-button--primary ph-hero-cta"
+                type="button"
+                data-tour="ph-new-workspace"
+                onClick={() => setCreateModalOpen(true)}
+              >
+                <Plus size={17} className="icon-plus-spin" aria-hidden="true" />
+                <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
+              </button>
+            </div>
           </div>
           <div className="ph-hero-right">
-            <div className="ph-hero-stats" role="region" aria-label="Library statistics">
-              <div className="ph-stat-chip">
-                <span className="ph-stat-value">{formatNumber(totalWorkspaces)}</span>
-                <span className="ph-stat-label">{t.homeStatsWorkspaces}</span>
+            <div ref={bentoRef} className="ph-pulse-bento" role="region" aria-label="Legal Pulse summary">
+              <div className="ph-pulse-head">
+                <span className="ph-pulse-title">{isIdLocale ? 'Ringkasan Hukum' : 'Legal Pulse'}</span>
+                <div className="ph-stat-chip ph-stat-chip--badge">
+                  <span className="ph-stat-dot" aria-hidden="true" />
+                  <span className="ph-stat-label">{t.homeStatsAiReady}</span>
+                </div>
               </div>
-              <div className="ph-stat-divider" aria-hidden="true" />
-              <div className="ph-stat-chip">
-                <span className="ph-stat-value">{formatNumber(totalContracts)}</span>
-                <span className="ph-stat-label">{t.homeStatsDocuments}</span>
-              </div>
-              <div className="ph-stat-divider" aria-hidden="true" />
-              <div className="ph-stat-chip ph-stat-chip--badge">
-                <span className="ph-stat-dot" aria-hidden="true" />
-                <span className="ph-stat-label">{t.homeStatsAiReady}</span>
+              <div className="ph-pulse-grid">
+                <div className="ph-pulse-tile">
+                  <span className="ph-stat-value">{formatNumber(totalWorkspaces)}</span>
+                  <span className="ph-stat-label">{t.homeStatsWorkspaces}</span>
+                </div>
+                <div className="ph-pulse-tile">
+                  <span className="ph-stat-value">{formatNumber(totalContracts)}</span>
+                  <span className="ph-stat-label">{t.homeStatsDocuments}</span>
+                </div>
+                <div className={`ph-pulse-tile ${totalHighRisks > 0 ? 'ph-pulse-tile--risk' : 'ph-pulse-tile--safe'}`}>
+                  <span className="ph-stat-value">{formatNumber(totalHighRisks)}</span>
+                  <span className="ph-stat-label">{isIdLocale ? 'Risiko Terdeteksi' : 'Risks Flagged'}</span>
+                </div>
+                <div className="ph-pulse-tile">
+                  <span className="ph-stat-value">{formatNumber(totalClausesReviewed)}</span>
+                  <span className="ph-stat-label">{isIdLocale ? 'Pasal Diperiksa' : 'Clauses Reviewed'}</span>
+                </div>
               </div>
             </div>
-            <button
-              className="ph-button ph-button--primary ph-hero-cta"
-              type="button"
-              data-tour="ph-new-workspace"
-              onClick={() => setCreateModalOpen(true)}
-            >
-              <Plus size={17} aria-hidden="true" />
-              <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
-            </button>
           </div>
         </section>
 
@@ -472,6 +590,14 @@ export default function PenggunaHome() {
                       ? recentDocsList.slice(1).map((f, i) => `${i + 2}. ${f}`).join('\n')
                       : undefined;
 
+                    const statusBadge = getWorkspaceStatusBadge(doc, isIdLocale);
+                    const relUpdated = formatRelativeTime(
+                      doc.modified_at ?? doc.created_at,
+                      locale,
+                      formatDate(doc.modified_at ?? doc.created_at),
+                    );
+                    const clausesReviewed = doc.total_clauses ?? 0;
+
                     return (
                       <div
                         key={doc.id}
@@ -482,16 +608,19 @@ export default function PenggunaHome() {
                           <span className={`ph-glyph-chip ph-glyph-chip--large ${cover.cls}`} aria-hidden="true">
                             <WorkspaceIcon name={doc.icon} size={24} className="ph-glyph-icon" />
                           </span>
-                          <button
-                            type="button"
-                            className="ph-card-menu-btn"
-                            onClick={(e) => openCardMenu(doc, e.currentTarget)}
-                            aria-label={t.homeCardMenuAria}
-                            aria-haspopup="true"
-                            aria-expanded={menuOpen}
-                          >
-                            <MoreVertical size={16} aria-hidden="true" />
-                          </button>
+                          <div className="ph-card-top-right">
+                            <span className={statusBadge.cls}>{statusBadge.label}</span>
+                            <button
+                              type="button"
+                              className="ph-card-menu-btn"
+                              onClick={(e) => openCardMenu(doc, e.currentTarget)}
+                              aria-label={t.homeCardMenuAria}
+                              aria-haspopup="true"
+                              aria-expanded={menuOpen}
+                            >
+                              <MoreVertical size={16} aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
 
                         {/* Center Feature: Stacked Document Preview */}
@@ -524,12 +653,14 @@ export default function PenggunaHome() {
 
                         <div className="ph-lib-copy ph-recent-copy">
                           <h3 title={name}>{name}</h3>
-                          <div className="ph-recent-meta-row">
-                            <p>
-                              {formatDate(doc.modified_at ?? doc.created_at)}
-                              <span className="ph-lib-dot" aria-hidden="true">·</span>
-                              {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
-                            </p>
+                          <div className="ph-card-footer-meta">
+                            <span>
+                              {isIdLocale ? `Diubah ${relUpdated}` : `Updated ${relUpdated}`}
+                              {' · '}
+                              {clausesReviewed > 0
+                                ? (isIdLocale ? `${formatNumber(clausesReviewed)} pasal diperiksa` : `${formatNumber(clausesReviewed)} clauses reviewed`)
+                                : fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
+                            </span>
                             <span className="ph-card-open-badge" aria-hidden="true">
                               {t.homeOpenWorkspace} <ArrowUpRight size={13} />
                             </span>
@@ -554,21 +685,28 @@ export default function PenggunaHome() {
                     <span className="ph-kicker">{t.homeYourWorkspacesKicker}</span>
                     <h2>{t.homeYourWorkspacesTitle}</h2>
                   </div>
-                  <div className="ph-view-controls" role="group" aria-label={t.homeViewAria}>
+                  <div
+                    className="ph-view-controls"
+                    data-view={view}
+                    role="group"
+                    aria-label={t.homeViewAria}
+                  >
                     <button
                       type="button"
                       className={view === 'grid' ? 'ph-view-btn active' : 'ph-view-btn'}
                       onClick={() => { setView('grid'); setMenuFor(null); }}
+                      title={t.homeViewGrid}
                       aria-label={t.homeViewGrid}
                       aria-pressed={view === 'grid'}
-                    ><Grid2X2 size={16} aria-hidden="true" /></button>
+                    ><Grid2X2 size={15} aria-hidden="true" /></button>
                     <button
                       type="button"
                       className={view === 'list' ? 'ph-view-btn active' : 'ph-view-btn'}
                       onClick={() => { setView('list'); setMenuFor(null); }}
+                      title={t.homeViewList}
                       aria-label={t.homeViewList}
                       aria-pressed={view === 'list'}
-                    ><List size={17} aria-hidden="true" /></button>
+                    ><List size={16} aria-hidden="true" /></button>
                   </div>
                 </div>
                 {view === 'grid' ? (
@@ -579,39 +717,53 @@ export default function PenggunaHome() {
                       const menuOpen = menuFor?.doc.id === doc.id;
                       const wsUnread = unreadByNotebook[doc.id];
                       const isMuted = mutedNotebooks.has(doc.id);
+                      const statusBadge = getWorkspaceStatusBadge(doc, isIdLocale);
+                      const relUpdated = formatRelativeTime(
+                        doc.modified_at ?? doc.created_at,
+                        locale,
+                        formatDate(doc.modified_at ?? doc.created_at),
+                      );
+                      const clausesReviewed = doc.total_clauses ?? 0;
                       return (
                         <div key={doc.id} className={`ph-lib-card ph-compact-card ${cover.tint}`}>
                           <div className="ph-card-top">
                             <span className={`ph-glyph-chip ph-glyph-chip--compact ${cover.cls}`} aria-hidden="true">
                               <WorkspaceIcon name={doc.icon} size={18} className="ph-glyph-icon" />
                             </span>
-                            {isMuted ? (
-                              <span className="ph-ws-badge ph-ws-badge--muted" title={t.notifMutedBadge}>
-                                <BellOff size={10} aria-hidden="true" />
-                              </span>
-                            ) : wsUnread && wsUnread.unread_doc_count > 0 ? (
-                              <span className="ph-ws-badge" title={fill(t.notifWsUnreadCount, { n: wsUnread.unread_doc_count })}>
-                                {fill(t.notifWsUnreadCount, { n: formatNumber(wsUnread.unread_doc_count) })}
-                              </span>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="ph-card-menu-btn ph-card-menu-btn--compact"
-                              onClick={(e) => openCardMenu(doc, e.currentTarget)}
-                              aria-label={t.homeCardMenuAria}
-                              aria-haspopup="true"
-                              aria-expanded={menuOpen}
-                            >
-                              <MoreVertical size={14} aria-hidden="true" />
-                            </button>
+                            <div className="ph-card-top-right">
+                              <span className={statusBadge.cls}>{statusBadge.label}</span>
+                              {isMuted ? (
+                                <span className="ph-ws-badge ph-ws-badge--muted" title={t.notifMutedBadge}>
+                                  <BellOff size={10} aria-hidden="true" />
+                                </span>
+                              ) : wsUnread && wsUnread.unread_doc_count > 0 ? (
+                                <span className="ph-ws-badge" title={fill(t.notifWsUnreadCount, { n: wsUnread.unread_doc_count })}>
+                                  {fill(t.notifWsUnreadCount, { n: formatNumber(wsUnread.unread_doc_count) })}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="ph-card-menu-btn ph-card-menu-btn--compact"
+                                onClick={(e) => openCardMenu(doc, e.currentTarget)}
+                                aria-label={t.homeCardMenuAria}
+                                aria-haspopup="true"
+                                aria-expanded={menuOpen}
+                              >
+                                <MoreVertical size={14} aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                           <div className="ph-lib-copy ph-compact-copy">
                             <h3 title={name}>{name}</h3>
-                            <p>
-                              {formatDate(doc.modified_at ?? doc.created_at)}
-                              <span className="ph-lib-dot" aria-hidden="true">·</span>
-                              {fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
-                            </p>
+                            <div className="ph-card-footer-meta">
+                              <span>
+                                {relUpdated}
+                                {' · '}
+                                {clausesReviewed > 0
+                                  ? (isIdLocale ? `${formatNumber(clausesReviewed)} pasal` : `${formatNumber(clausesReviewed)} clauses`)
+                                  : fill(t.nbDocCount, { n: formatNumber(doc.document_count) })}
+                              </span>
+                            </div>
                           </div>
                           <Link
                             className="ph-card-link"

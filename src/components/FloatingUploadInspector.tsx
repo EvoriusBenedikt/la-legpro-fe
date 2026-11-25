@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   Loader2,
   Ban,
@@ -102,15 +102,24 @@ export default function FloatingUploadInspector() {
 
   // Track position and docking side
   const CARD_WIDTH = 360;
+  const VIEWPORT_TOP_MARGIN = 68;
+  const VIEWPORT_BOTTOM_MARGIN = 16;
   const [dockSide, setDockSide] = useState<'left' | 'right'>('right');
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  // Default to collapsed pill docked at the bottom-right edge right after upload starts
+  const [isCollapsed, setIsCollapsed] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [cardHeight, setCardHeight] = useState(320);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
 
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== 'undefined') {
       return {
-        x: Math.max(16, window.innerWidth - CARD_WIDTH - 24),
-        y: Math.max(80, window.innerHeight - 220),
+        x: Math.max(16, window.innerWidth - CARD_WIDTH - 18),
+        y: Math.max(VIEWPORT_TOP_MARGIN, window.innerHeight - 104),
       };
     }
     return { x: 0, y: 0 };
@@ -121,13 +130,37 @@ export default function FloatingUploadInspector() {
   const prevActiveRef = useRef(activeJobs.length);
   const prevJobsRef = useRef(jobs);
 
-  // Auto-expand on new upload
+  // When a fresh upload batch starts from idle, dock collapsed at the default bottom-right spot
   useEffect(() => {
-    if (activeJobs.length > prevActiveRef.current) {
-      setIsCollapsed(false);
+    if (prevActiveRef.current === 0 && activeJobs.length > 0) {
+      setDockSide('right');
+      setIsCollapsed(true);
+      if (typeof window !== 'undefined') {
+        setPos({
+          x: Math.max(16, window.innerWidth - CARD_WIDTH - 18),
+          y: Math.max(VIEWPORT_TOP_MARGIN, window.innerHeight - 104),
+        });
+      }
     }
     prevActiveRef.current = activeJobs.length;
   }, [activeJobs.length]);
+
+  // Measure expanded card height so it auto-fits inside the viewport without clipping off-screen
+  useLayoutEffect(() => {
+    if (isCollapsed) return;
+    const el = cardRef.current;
+    if (!el) return;
+    const measure = () => {
+      const h = el.offsetHeight;
+      if (h > 0) setCardHeight(h);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [isCollapsed, activeWorkers.length, queuedJobs.length, isQueueExpanded, completedNotice]);
 
   // Flash notification when a job completes or fails
   useEffect(() => {
@@ -152,14 +185,24 @@ export default function FloatingUploadInspector() {
   // Reposition on window resize
   useEffect(() => {
     const handleResize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setViewport({ w, h });
+      const effectiveW = Math.min(CARD_WIDTH, w - 16);
       setPos(prev => ({
-        x: dockSide === 'left' ? 20 : Math.max(16, window.innerWidth - CARD_WIDTH - 20),
-        y: Math.max(70, Math.min(window.innerHeight - 180, prev.y)),
+        x: dockSide === 'left' ? 18 : Math.max(8, w - effectiveW - 18),
+        y: Math.max(VIEWPORT_TOP_MARGIN, Math.min(h - 56, prev.y)),
       }));
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, [dockSide]);
+
+  // Compute auto-fitted expanded card coordinates so the panel never overflows off-screen
+  const effectiveCardWidth = Math.min(CARD_WIDTH, Math.max(260, viewport.w - 16));
+  const maxExpandedY = Math.max(VIEWPORT_TOP_MARGIN, viewport.h - cardHeight - VIEWPORT_BOTTOM_MARGIN);
+  const expandedX = Math.max(8, Math.min(pos.x, viewport.w - effectiveCardWidth - 8));
+  const expandedY = Math.max(VIEWPORT_TOP_MARGIN, Math.min(pos.y, maxExpandedY));
 
   // Dragging logic with pointer capture
   const dragRef = useRef<{ startX: number; startY: number; mouseX: number; mouseY: number } | null>(null);
@@ -170,8 +213,8 @@ export default function FloatingUploadInspector() {
 
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = {
-      startX: pos.x,
-      startY: pos.y,
+      startX: expandedX,
+      startY: expandedY,
       mouseX: e.clientX,
       mouseY: e.clientY,
     };
@@ -183,8 +226,12 @@ export default function FloatingUploadInspector() {
     const dx = e.clientX - dragRef.current.mouseX;
     const dy = e.clientY - dragRef.current.mouseY;
 
-    const nextX = Math.max(8, Math.min(window.innerWidth - CARD_WIDTH - 8, dragRef.current.startX + dx));
-    const nextY = Math.max(64, Math.min(window.innerHeight - 140, dragRef.current.startY + dy));
+    const curH = cardRef.current?.offsetHeight || cardHeight;
+    const nextX = Math.max(8, Math.min(window.innerWidth - effectiveCardWidth - 8, dragRef.current.startX + dx));
+    const nextY = Math.max(
+      VIEWPORT_TOP_MARGIN,
+      Math.min(Math.max(VIEWPORT_TOP_MARGIN, window.innerHeight - curH - VIEWPORT_BOTTOM_MARGIN), dragRef.current.startY + dy)
+    );
 
     setPos({ x: nextX, y: nextY });
   };
@@ -357,13 +404,22 @@ export default function FloatingUploadInspector() {
   // ── Expanded Inspector Window ──
   return (
     <div
+      ref={cardRef}
       className={`floating-inspector-card ${isReference ? 'floating-inspector-card--reference ' : ''}${isDragging ? 'is-dragging' : ''} floating-inspector--${dockSide}`}
       style={{
-        transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
-        width: `${CARD_WIDTH}px`,
+        transform: `translate3d(${expandedX}px, ${expandedY}px, 0)`,
+        width: `${effectiveCardWidth}px`,
+        maxHeight: `calc(100vh - ${VIEWPORT_TOP_MARGIN + VIEWPORT_BOTTOM_MARGIN}px)`,
       }}
     >
-      <div className="floating-inspector-anim-wrap">
+      <div
+        className="floating-inspector-anim-wrap"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: `calc(100vh - ${VIEWPORT_TOP_MARGIN + VIEWPORT_BOTTOM_MARGIN}px)`,
+        }}
+      >
         {/* Draggable Header */}
         <div
           className="floating-inspector-header"
@@ -409,7 +465,12 @@ export default function FloatingUploadInspector() {
         </div>
 
         {/* Main Body */}
-        <div className="floating-inspector-body" aria-live="polite" aria-atomic="false">
+        <div
+          className="floating-inspector-body"
+          aria-live="polite"
+          aria-atomic="false"
+          style={{ overflowY: 'auto', minHeight: 0 }}
+        >
           {currentJob ? (
             <div className="floating-job-content">
               {isContractMode ? (

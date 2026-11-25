@@ -14,7 +14,7 @@ function typeLabel(t: Dict, type: JobType): string {
 
 function statusIcon(status: JobEntry['status']) {
   if (status === 'completed') return <CheckCircle2 size={14} className="notif-icon notif-icon--ok" aria-hidden />;
-  if (status === 'failed')    return <XCircle      size={14} className="notif-icon notif-icon--err" aria-hidden />;
+  if (status === 'failed') return <XCircle size={14} className="notif-icon notif-icon--err" aria-hidden />;
   return <Loader2 size={14} className="notif-icon notif-icon--spin" aria-hidden />;
 }
 
@@ -29,7 +29,7 @@ export default function NotificationDock() {
   const { locale } = useDateFormatters();
   const t = useStrings();
   const [open, setOpen] = useState(false);
-  const btnRef  = useRef<HTMLButtonElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelPos, setPanelPos] = useState<{ top?: number; bottom?: number; left: number }>({ bottom: 0, left: 0 });
 
@@ -70,7 +70,7 @@ export default function NotificationDock() {
     const onClick = (e: MouseEvent) => {
       if (
         panelRef.current && !panelRef.current.contains(e.target as Node) &&
-        btnRef.current  && !btnRef.current.contains(e.target as Node)
+        btnRef.current && !btnRef.current.contains(e.target as Node)
       ) setOpen(false);
     };
     document.addEventListener('keydown', onKey);
@@ -89,9 +89,9 @@ export default function NotificationDock() {
     return () => window.removeEventListener('resize', onResize);
   }, [open]);
 
-  const activeJobs   = jobs.filter(j => j.status === 'uploading' || j.status === 'idle');
+  const activeJobs = jobs.filter(j => j.status === 'uploading' || j.status === 'idle');
   const finishedJobs = jobs.filter(j => j.status === 'completed' || j.status === 'failed');
-  const hasFinished  = finishedJobs.length > 0;
+  const hasFinished = finishedJobs.length > 0;
 
   const panel = open ? (
     <div
@@ -215,7 +215,7 @@ export default function NotificationDock() {
       <button
         ref={btnRef}
         type="button"
-        className={`sb-row notif-trigger${open ? ' sb-active' : ''}`}
+        className={`group sb-row notif-trigger${open ? ' sb-active' : ''}`}
         onClick={open ? () => setOpen(false) : handleOpen}
         aria-label={t.notifications}
         aria-expanded={open}
@@ -223,7 +223,7 @@ export default function NotificationDock() {
         data-tip={t.notifications}
         data-tour="nav-notifications"
       >
-        <Bell size={20} className="sb-icon" aria-hidden />
+        <Bell size={20} className="sb-icon icon-bell-ring" aria-hidden />
         <span className="sb-label">{t.notifications}</span>
         {unreadCount > 0 && (
           <span className="sb-badge notif-badge" aria-label={fill(t.notifNewCount, { n: unreadCount })}>

@@ -5935,9 +5935,10 @@ select::placeholder {
 .clause-audit-header {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 6px 12px 6px 16px;
   background: transparent;
   user-select: none;
@@ -5952,8 +5953,9 @@ select::placeholder {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
+  overflow: hidden;
   padding: 6px 0;
   background: transparent;
   border: none;
@@ -5983,7 +5985,10 @@ select::placeholder {
   font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .clause-pasal-preview {
@@ -6005,9 +6010,12 @@ select::placeholder {
 
 .clause-audit-header-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 6px 8px;
+  max-width: 100%;
+  flex-shrink: 1;
 }
 
 /* ── Smooth CSS Grid Accordion Drawer ── */
@@ -6191,6 +6199,82 @@ select::placeholder {
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
+}
+
+.clause-fmt-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  white-space: normal;
+}
+
+.clause-fmt-heading {
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+  color: var(--text-primary);
+}
+
+.clause-fmt-p {
+  margin: 0;
+}
+
+.clause-fmt-list-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.clause-fmt-marker {
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 18px;
+}
+
+.clause-fmt-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 4px 0;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.clause-fmt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.clause-fmt-table th,
+.clause-fmt-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.clause-fmt-table th:last-child,
+.clause-fmt-table td:last-child {
+  border-right: none;
+}
+
+.clause-fmt-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.clause-fmt-table thead th {
+  background: var(--bg-element, rgba(148, 163, 184, 0.1));
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.clause-fmt-row-label {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .clause-comparison-footer {

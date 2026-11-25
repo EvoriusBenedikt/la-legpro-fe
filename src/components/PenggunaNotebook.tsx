@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, Bell, BellOff, BookOpen, Check, CheckCircle2, Eye, FileText, GitCompare, Inbox,
-  Pencil, Plus, RefreshCw, Scale, Search, Sparkles, Tag, Trash2, Upload, X,
+  AlertCircle, AlertTriangle, ArrowRight, Bell, BellOff, BookOpenCheck, Check, CheckCircle2, Eye, FileText, GitCompare, Inbox,
+  Info, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Scale, Search, ShieldAlert, Sparkles, Tag, Trash2, Upload, X,
 } from 'lucide-react';
 import DocumentActionMenu, { type ReviewStatus, STATUS_CONFIG } from './DocumentActionMenu';
 import { RenameDialog, DeleteConfirmDialog } from './DocActionModals';
@@ -16,6 +16,7 @@ import { type ComplianceSummary, type ComplianceResult } from './ComplianceResul
 import MissingClausesPanel, { type MissingClauseGap } from './MissingClausesPanel';
 import { useContractUpload } from '../hooks/useContractUpload';
 import { useDocumentNotifications, type DocNotificationState } from '../hooks/useDocumentNotifications';
+import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
 import { useStrings, fill, formatAgo, msg, LocalizedError, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
@@ -28,6 +29,7 @@ import {
   isTourDemoId,
 } from '../tour/demoData';
 import { usePageTour } from '../tour/usePageTour';
+import { useTour } from '../tour/tourContext';
 import './PenggunaNotebook.css';
 
 /* FEAT phase-2b (2026-10-24): pengguna-only notebook detail page — the
@@ -76,6 +78,10 @@ interface NotebookDocItem {
   analysis_status?: 'analyzing' | 'completed';
   notification_state?: DocNotificationState | null;
   is_muted?: boolean;
+  fatal_count?: number;
+  risk_count?: number;
+  sesuai_count?: number;
+  total_clauses?: number;
 }
 
 interface RepoRow {
@@ -398,7 +404,16 @@ export default function PenggunaNotebook() {
   const [repoPending, setRepoPending] = useState(true);
   const [repoQuery, setRepoQuery] = useState('');
   const [docQuery, setDocQuery] = useState('');
+  const [docFilter, setDocFilter] = useState<'all' | 'needs_revision' | 'draft'>('all');
+  const [docSort, setDocSort] = useState<'latest' | 'most_risks' | 'name'>('latest');
+  const [previewTab, setPreviewTab] = useState<'preview' | 'analysis'>('preview');
   const [pickedCats, setPickedCats] = useState<string[] | null>(null);
+  const [isRefSidebarOpen, setIsRefSidebarOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
+  const [isSidebarDragging, setIsSidebarDragging] = useState(false);
+  const dragCounterRef = useRef(0);
+  const [droppedRefFiles, setDroppedRefFiles] = useState<File[]>([]);
   /* RAG reference selection (B2): source_refs of CHECKED reference-base sources,
      seeded from the backend `active` flag (a ref with no exclusion row comes
      back active). Toggling persists to /api/rag-sources/exclusions. */
@@ -410,7 +425,6 @@ export default function PenggunaNotebook() {
   // modal (POSTs to /api/upload-internal with this workspace), distinct from the
   // MIDDLE "Analyze another document" contract flow.
   const [refUploadOpen, setRefUploadOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(true);
   const [deletingRef, setDeletingRef] = useState<string | null>(null);
   /* FEAT phase-2b: real source preview. The backend stores the uploaded
      file (uploaded right after the report is saved); PDFs render in an
@@ -461,14 +475,10 @@ export default function PenggunaNotebook() {
           setNbName(res.data.notebook_name ?? null);
           setNbDesc(res.data.notebook_description ?? null);
           setNotebookIcon(res.data.notebook_icon || 'folder');
-          // Bootstrap the selection on the notebook's first document; once
-          // set it survives refetches (an upload selects its own row).
-          setSelectedId((prev) => (prev && list.some((d) => d.id === prev) ? prev : (list[0]?.id ?? null)));
-          /* EMPTY workspace (migration 017): there is no document to detail,
-             so the detail fetch below can never run and would leave the
-             page loading forever. Open the gate here; the render branches
-             to the clean-workspace empty panel. */
-          if (list.length === 0) setFirstLoadDone(true);
+          // Phase 4: preview drawer starts closed on workspace load so the
+          // center table expands cleanly across the main area.
+          setSelectedId((prev) => (prev && list.some((d) => d.id === prev) ? prev : null));
+          setFirstLoadDone(true);
         }
       } catch (err) {
         if (!cancelled) {
@@ -488,7 +498,11 @@ export default function PenggunaNotebook() {
      and the right panel dims (nb-insight--switching) until the new one
      lands, so row switching feels in-place. */
   useEffect(() => {
-    if (!selectedId || isTourDemoId(selectedId) || isTourDemoId(reportId)) return;
+    if (!selectedId) {
+      const timer = window.setTimeout(() => setDetail(null), 260);
+      return () => window.clearTimeout(timer);
+    }
+    if (isTourDemoId(selectedId) || isTourDemoId(reportId)) return;
     let cancelled = false;
     (async () => {
       try {
@@ -505,6 +519,17 @@ export default function PenggunaNotebook() {
     })();
     return () => { cancelled = true; };
   }, [selectedId, reportId]);
+
+  useEffect(() => {
+    if (!selectedId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !uploadOpen && !refUploadOpen && !renameTarget && !deleteTarget && !renameWsOpen && !deleteWsOpen && !compareModalOpen) {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedId, uploadOpen, refUploadOpen, renameTarget, deleteTarget, renameWsOpen, deleteWsOpen, compareModalOpen]);
 
   /* Reference base: the shared document repository (klasifikasi-filtered
      server-side by role; failures leave a small honest note). */
@@ -571,6 +596,7 @@ export default function PenggunaNotebook() {
   /* Fetch and decode the stored source file (base64 JSON, like the
      repository's /api/pdf flow) for PDF and DOCX. */
   useEffect(() => {
+    if (!selectedId && detail) return;
     const ext = extOf(detail?.filename || '');
     const isSupported =
       !!detail &&
@@ -685,18 +711,79 @@ export default function PenggunaNotebook() {
     }
   };
 
-  /* Middle-column list filter across every uploaded document of the
+  /* Middle-column list filter & sort across every uploaded document of the
      notebook. */
+  const workspaceStats = useMemo(() => {
+    let revisionCount = 0;
+    let draftCount = 0;
+    let risksFlagged = 0;
+    for (const d of docs) {
+      const st = d.review_status || 'draft';
+      if (st === 'needs_revision') revisionCount += 1;
+      if (st === 'draft') draftCount += 1;
+      risksFlagged += (d.fatal_count ?? 0) + (d.risk_count ?? 0);
+    }
+    const activeRefs = internalRepo.filter((r) => checkedRefs.has(r.source_ref)).length;
+    return {
+      totalDocs: docs.length,
+      revisionCount,
+      draftCount,
+      risksFlagged,
+      activeRefs,
+      totalRefs: internalRepo.length,
+      totalIndexedSources: repo.length,
+    };
+  }, [docs, internalRepo, repo.length, checkedRefs]);
+
   const visibleDocs = useMemo(() => {
     const normalized = docQuery.trim().toLowerCase();
-    if (!normalized) return docs;
-    return docs.filter((d) =>
-      `${d.company_name ?? ''} ${d.filename}`.toLowerCase().includes(normalized));
-  }, [docs, docQuery]);
+    let list = docs.filter((d) => {
+      if (normalized && !`${d.company_name ?? ''} ${d.filename}`.toLowerCase().includes(normalized)) {
+        return false;
+      }
+      if (docFilter === 'needs_revision') return (d.review_status || 'draft') === 'needs_revision';
+      if (docFilter === 'draft') return (d.review_status || 'draft') === 'draft';
+      return true;
+    });
+    if (docSort === 'most_risks') {
+      list = [...list].sort((a, b) => {
+        const ra = (a.fatal_count ?? 0) + (a.risk_count ?? 0);
+        const rb = (b.fatal_count ?? 0) + (b.risk_count ?? 0);
+        if (rb !== ra) return rb - ra;
+        return (b.fatal_count ?? 0) - (a.fatal_count ?? 0);
+      });
+    } else if (docSort === 'name') {
+      list = [...list].sort((a, b) => (a.filename || '').localeCompare(b.filename || ''));
+    } else {
+      list = [...list].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    }
+    return list;
+  }, [docs, docQuery, docFilter, docSort]);
+
+  /* Failure-mode guard: never leave the right preview drawer showing a doc
+     that was deleted or filtered out of the visible table. */
+  useEffect(() => {
+    if (selectedId && firstLoadDone && !visibleDocs.some((d) => d.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [selectedId, firstLoadDone, visibleDocs]);
+
+  const { indicator: filterIndicator, registerRef: registerFilterRef } = useSlidingIndicator(
+    docFilter,
+    [workspaceStats.totalDocs, workspaceStats.revisionCount, workspaceStats.draftCount]
+  );
+  const isSyncingRefs = repoPending || deletingRef !== null;
 
   /* Clean workspace (migration 017): holds no documents yet. */
   const workspaceEmpty = !loadError && docs.length === 0;
-  usePageTour('pengguna-notebook', firstLoadDone && !loadError && !workspaceEmpty && !!detail);
+  usePageTour('pengguna-notebook', firstLoadDone && !loadError && !workspaceEmpty);
+  const { activeTourId } = useTour();
+
+  useEffect(() => {
+    if (activeTourId === 'pengguna-notebook' && !selectedId && docs.length > 0) {
+      setSelectedId(docs[0].id);
+    }
+  }, [activeTourId, selectedId, docs]);
 
   /* Select-all header: checked when every visible reference is selected,
      indeterminate when only some are (no JSX prop for it). Operates over the
@@ -784,7 +871,7 @@ export default function PenggunaNotebook() {
                 <>
                   <button
                     type="button"
-                    className="ph-crumb-btn"
+                    className="group ph-crumb-btn"
                     onClick={() => {
                       if (isTourDemoId(reportId)) {
                         notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -795,11 +882,15 @@ export default function PenggunaNotebook() {
                     title={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
                     aria-label={isWorkspaceMuted ? t.notifUnmuteWs : t.notifMuteWs}
                   >
-                    {isWorkspaceMuted ? <BellOff size={12} aria-hidden="true" /> : <Bell size={12} aria-hidden="true" />}
+                    {isWorkspaceMuted ? (
+                      <BellOff size={12} aria-hidden="true" />
+                    ) : (
+                      <Bell size={12} className="icon-bell-ring" aria-hidden="true" />
+                    )}
                   </button>
                   <button
                     type="button"
-                    className="ph-crumb-btn"
+                    className="group ph-crumb-btn"
                     onClick={() => {
                       if (isTourDemoId(reportId)) {
                         notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -810,11 +901,11 @@ export default function PenggunaNotebook() {
                     title={t.nbRenameWs}
                     aria-label={t.nbRenameWs}
                   >
-                    <Pencil size={12} aria-hidden="true" />
+                    <Pencil size={12} className="icon-pencil-flick" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    className="ph-crumb-btn ph-crumb-btn--danger"
+                    className="group ph-crumb-btn ph-crumb-btn--danger"
                     onClick={() => {
                       if (isTourDemoId(reportId)) {
                         notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -825,7 +916,7 @@ export default function PenggunaNotebook() {
                     title={t.nbDeleteWs}
                     aria-label={t.nbDeleteWs}
                   >
-                    <Trash2 size={12} aria-hidden="true" />
+                    <Trash2 size={12} className="icon-trash-wiggle" aria-hidden="true" />
                   </button>
                 </>
               ),
@@ -865,179 +956,374 @@ export default function PenggunaNotebook() {
               <RefreshCw size={15} aria-hidden="true" /> {t.nbBackHome}
             </Link>
           </div>
-        ) : !detail ? (
-          /* Transient: the first document just landed in a previously empty
-              workspace — its detail is on its way (the old branches never
-              saw this because detail was always available by firstLoadDone). */
-          <div className="nb-loading"><LoadingOrb className="loading-orb--padded" label={t.homeLoading} /></div>
         ) : (
-          <div className={`nb-layout${previewOpen ? '' : ' nb-layout--preview-closed'}`}>
+          <div
+            className={`nb-layout${selectedId ? '' : ' nb-layout--preview-closed'}${isRefSidebarOpen ? '' : ' nb-layout--ref-collapsed'}`}
+          >
             {/* ── left: real document repository as the reference base ── */}
-            <aside className="nb-sidebar" data-tour="nb-references">
-              <div className="nb-sidebar-heading">
-                <div>
-                  <span className="nb-kicker">{t.navRepository}</span>
-                  <h1>{t.nbRefTitle}</h1>
-                </div>
-                {/* Count badge counts the VISIBLE (internal) references — the
-                  public repository stays default-on behind the scenes. */}
-                <span className="nb-total">{t ? formatNumber(internalRepo.length) : ''}</span>
-              </div>
-              <p className="nb-sidebar-sub">{t.nbRefSub}</p>
-              <button
-                className="nb-btn nb-btn--primary nb-upload-btn"
-                type="button"
-                onClick={() => {
-                  if (isTourDemoId(reportId)) {
-                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                    return;
-                  }
+            <aside
+              className={`nb-sidebar${isRefSidebarOpen ? '' : ' nb-sidebar--collapsed'}${isSidebarDragging ? ' is-dragging' : ''}`}
+              data-tour="nb-references"
+              onDragEnter={(e) => {
+                if (!isRefSidebarOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                dragCounterRef.current += 1;
+                if (e.dataTransfer?.types?.includes('Files')) {
+                  setIsSidebarDragging(true);
+                }
+              }}
+              onDragOver={(e) => {
+                if (!isRefSidebarOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onDragLeave={(e) => {
+                if (!isRefSidebarOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+                if (dragCounterRef.current === 0) {
+                  setIsSidebarDragging(false);
+                }
+              }}
+              onDrop={(e) => {
+                if (!isRefSidebarOpen) return;
+                e.preventDefault();
+                e.stopPropagation();
+                dragCounterRef.current = 0;
+                setIsSidebarDragging(false);
+                if (isTourDemoId(reportId)) {
+                  notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                  return;
+                }
+                const files = Array.from(e.dataTransfer?.files ?? []);
+                if (files.length > 0) {
+                  setDroppedRefFiles(files);
                   setRefUploadOpen(true);
-                }}
-              >
-                <Upload size={16} aria-hidden="true" /> {t.nbAddReference}
-              </button>
-              <label className="nb-search">
-                <Search size={15} aria-hidden="true" />
-                <input value={repoQuery} onChange={(e) => setRepoQuery(e.target.value)} placeholder={t.nbSearchRepo} aria-label={t.nbSearchRepo} />
-                {repoQuery && (
-                  <button type="button" className="nb-clear" onClick={() => setRepoQuery('')} aria-label={t.cmSearchClear}>
-                    <X size={13} aria-hidden="true" />
+                }
+              }}
+            >
+              {!isRefSidebarOpen ? (
+                <div className="nb-sidebar-rail">
+                  <button
+                    type="button"
+                    className="group nb-sidebar-icon-btn"
+                    onClick={() => setIsRefSidebarOpen(true)}
+                    title={t.nbRefTitle}
+                    aria-label={t.nbRefTitle}
+                  >
+                    <PanelLeftOpen size={16} className="icon-arrow-right" aria-hidden="true" />
                   </button>
-                )}
-              </label>
-              {repoFailed ? (
-                <p className="nb-repo-fail">{t.nbRepoFail}</p>
+                  <span className="nb-total nb-total--rail" title={t.nbRefTitle}>
+                    {formatNumber(internalRepo.length)}
+                  </span>
+                </div>
               ) : (
-                <>
-                  {SHOW_REPO_CATEGORIES && (
-                    <div className="nb-cats">
-                      <div className="nb-cats-head"><span>{t.nbCatsHeading}</span><Tag size={14} aria-hidden="true" /></div>
-                      {categories.map((cat) => (
-                        <label className="nb-cat" key={cat}>
-                          <input
-                            type="checkbox"
-                            checked={!pickedCats || pickedCats.includes(cat)}
-                            onChange={() => setPickedCats((prev) =>
-                              prev === null
-                                ? categories.filter((c) => c !== cat)
-                                : prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat])}
-                          />
-                          <span className="nb-cat-box"><Check size={12} aria-hidden="true" /></span>
-                          <span className="nb-cat-name">{cat}</span>
-                          <small>{t ? formatNumber(Number((catCounts.get(cat) ?? 0).toString())) : ''}</small>
-                        </label>
-                      ))}
+                <div className="nb-sidebar-expanded-inner">
+                  {isSidebarDragging && (
+                    <div className="nb-sidebar-drop-overlay" aria-hidden="true">
+                      <Upload size={22} />
+                      <strong>Drop PDF / DOCX policy here</strong>
+                      <span>Release to add to Reference base</span>
                     </div>
                   )}
-                  {visibleRepo.length > 0 && (
-                    <label className="nb-ref-selectall">
-                      <input
-                        ref={selectAllRef}
-                        type="checkbox"
-                        className="nb-select"
-                        checked={allSelected}
-                        onChange={toggleAll}
-                        aria-label={t.nbSelectAll}
-                      />
-                      <span>{t.nbSelectAll}</span>
-                    </label>
-                  )}
-                  <div className="nb-repo-list">
-                    {!repoPending && internalRepo.length === 0 && (
-                      <p className="nb-repo-empty">{t.nbRepoInternalEmpty}</p>
-                    )}
-                    {visibleRepo.map((row) => (
-                      <label className="nb-repo-item" key={row.source_ref}>
-                        <input
-                          type="checkbox"
-                          className="nb-select nb-repo-check"
-                          checked={checkedRefs.has(row.source_ref)}
-                          onChange={() => toggleRef(row.source_ref)}
-                          aria-label={t.nbSelectDoc}
-                        />
-                        <span className="nb-repo-item-body">
-                          <span className="nb-repo-item-top">
-                            <strong title={row.judul}>{row.judul}</strong>
-                            <span>{row.status}</span>
-                          </span>
-                          <small>{row.jenis} · {row.nomor}</small>
-                        </span>
-                        <button
-                          type="button"
-                          className="nb-repo-delete"
-                          disabled={deletingRef === row.source_ref}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            void handleDeleteRef(row);
-                          }}
-                          aria-label={`${t.cuClearFile} ${row.judul}`}
-                          title={t.cuClearFile}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </label>
-                    ))}
+                  <div className="nb-sidebar-heading">
+                    <div className="nb-sidebar-title-group">
+                      <h1>{t.nbRefTitle}</h1>
+                      <span className="nb-info-tip" title={t.nbRefSub} aria-label={t.nbRefSub}>
+                        <Info size={14} aria-hidden="true" />
+                      </span>
+                    </div>
+                    <div className="nb-sidebar-head-actions">
+                      <button
+                        className="group nb-btn nb-btn--secondary nb-add-ref-compact"
+                        type="button"
+                        onClick={() => {
+                          if (isTourDemoId(reportId)) {
+                            notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                            return;
+                          }
+                          setDroppedRefFiles([]);
+                          setRefUploadOpen(true);
+                        }}
+                        title={t.nbAddReference}
+                      >
+                        <Plus size={14} className="icon-plus-spin" aria-hidden="true" />
+                        <span>Add</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="group nb-sidebar-icon-btn"
+                        onClick={() => setIsRefSidebarOpen(false)}
+                        title="Collapse sidebar"
+                        aria-label="Collapse sidebar"
+                      >
+                        <PanelLeftClose size={16} className="icon-arrow-left" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                </>
+                  <label className="nb-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input value={repoQuery} onChange={(e) => setRepoQuery(e.target.value)} placeholder={t.nbSearchRepo} aria-label={t.nbSearchRepo} />
+                    {repoQuery && (
+                      <button type="button" className="nb-clear" onClick={() => setRepoQuery('')} aria-label={t.cmSearchClear}>
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </label>
+                  {repoFailed ? (
+                    <p className="nb-repo-fail">{t.nbRepoFail}</p>
+                  ) : (
+                    <>
+                      {SHOW_REPO_CATEGORIES && (
+                        <div className="nb-cats">
+                          <div className="nb-cats-head"><span>{t.nbCatsHeading}</span><Tag size={14} aria-hidden="true" /></div>
+                          {categories.map((cat) => (
+                            <label className="nb-cat" key={cat}>
+                              <input
+                                type="checkbox"
+                                checked={!pickedCats || pickedCats.includes(cat)}
+                                onChange={() => setPickedCats((prev) =>
+                                  prev === null
+                                    ? categories.filter((c) => c !== cat)
+                                    : prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat])}
+                              />
+                              <span className="nb-cat-box"><Check size={12} aria-hidden="true" /></span>
+                              <span className="nb-cat-name">{cat}</span>
+                              <small>{t ? formatNumber(Number((catCounts.get(cat) ?? 0).toString())) : ''}</small>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {visibleRepo.length > 0 && (
+                        <label className="nb-ref-selectall">
+                          <input
+                            ref={selectAllRef}
+                            type="checkbox"
+                            className="nb-select"
+                            checked={allSelected}
+                            onChange={toggleAll}
+                            aria-label={t.nbSelectAll}
+                          />
+                          <span>
+                            {visibleRepo.filter((r) => checkedRefs.has(r.source_ref)).length}/{visibleRepo.length} active for cross-check
+                          </span>
+                        </label>
+                      )}
+                      <div className="nb-repo-list">
+                        {!repoPending && internalRepo.length === 0 && (
+                          <div className="nb-repo-empty-box">
+                            <button
+                              type="button"
+                              className="nb-ref-dropzone"
+                              onClick={() => {
+                                if (isTourDemoId(reportId)) {
+                                  notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                  return;
+                                }
+                                setDroppedRefFiles([]);
+                                setRefUploadOpen(true);
+                              }}
+                            >
+                              <Upload size={16} aria-hidden="true" />
+                              <div>
+                                <strong>Drop PDF/DOCX policy here</strong>
+                                <span>or click to upload internal reference</span>
+                              </div>
+                            </button>
+                            <div className="nb-note"><Sparkles size={14} aria-hidden="true" /><span>{t.nbRefNote}</span></div>
+                          </div>
+                        )}
+                        {visibleRepo.map((row) => {
+                          const isActiveRef = checkedRefs.has(row.source_ref);
+                          return (
+                            <label className="nb-repo-item" key={row.source_ref}>
+                              <input
+                                type="checkbox"
+                                className="nb-select nb-repo-check"
+                                checked={isActiveRef}
+                                onChange={() => toggleRef(row.source_ref)}
+                                aria-label={t.nbSelectDoc}
+                              />
+                              <span className="nb-repo-item-body">
+                                <span className="nb-repo-item-top">
+                                  <strong title={row.judul}>{row.judul}</strong>
+                                  <span>{row.status}</span>
+                                </span>
+                                <small>{row.jenis} · {row.nomor}</small>
+                                <span className={`nb-repo-usage${isActiveRef ? ' is-active' : ''}`}>
+                                  {isActiveRef ? 'Active in AI cross-check' : 'Excluded from cross-check'}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                className="nb-repo-delete"
+                                disabled={deletingRef === row.source_ref}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void handleDeleteRef(row);
+                                }}
+                                aria-label={`${t.cuClearFile} ${row.judul}`}
+                                title={t.cuClearFile}
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                              </button>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                  <div className="nb-foot"><span>{t.nbFootLive}</span><span className="nb-foot-right"><span className={`nb-dot${isSyncingRefs ? ' is-syncing' : ''}`} aria-hidden="true" />{t.nbFootSync}</span></div>
+                </div>
               )}
-              <div className="nb-note"><Sparkles size={15} aria-hidden="true" /><span>{t.nbRefNote}</span></div>
-              <div className="nb-foot"><span>{t.nbFootLive}</span><span className="nb-foot-right"><span className="nb-dot" aria-hidden="true" />{t.nbFootSync}</span></div>
             </aside>
 
             {/* ── middle: every document uploaded into THIS notebook ── */}
             <section className="nb-docs" data-tour="nb-docs">
-              <div className="nb-docs-heading">
-                <div>
-                  <span className="nb-kicker-row">
-                    <PenggunaBackButton />
-                    <span className="nb-kicker"><BookOpen size={14} aria-hidden="true" /> {t.nbDocKicker}</span>
-                  </span>
-                  <h2>
-                    <WorkspaceIcon name={notebookIcon} size={18} className="nb-docs-heading-icon" />
-                    {t.nbDocTitle}
-                  </h2>
-                  <p>{t.nbDocSub}</p>
+              <div className="nb-docs-inner">
+                <div className="nb-docs-header-row">
+                  <div className="nb-docs-header-left">
+                    <div className="nb-docs-title-line">
+                      <PenggunaBackButton />
+                      <h2>
+                        <WorkspaceIcon name={notebookIcon} size={18} className="nb-docs-heading-icon" />
+                        {t.nbDocTitle}
+                      </h2>
+                    </div>
+                    <p className="nb-docs-subtitle">
+                      {summary
+                        ? `${summary.jenis_dokumen} · ${summary.pihak_pertama} · ${summary.pihak_kedua}`
+                        : nbDesc || (docs[0]?.company_name ? `${notebookName} · ${docs[0].company_name}` : notebookName)}
+                    </p>
+                  </div>
+                  <button
+                    className="group btn-press-cue nb-add-btn"
+                    type="button"
+                    onClick={() => {
+                      if (isTourDemoId(reportId)) {
+                        notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                        return;
+                      }
+                      setUploadOpen(true);
+                    }}
+                  >
+                    <Sparkles size={15} className="nb-add-btn-icon icon-sparkle-twinkle" aria-hidden="true" />
+                    <span>{t.nbAnalyzeAnother}</span>
+                  </button>
                 </div>
-              </div>
-              {summary && (
-                <div className="nb-docs-brief" aria-label={t.nbDocKicker}>
-                  <strong>{summary.jenis_dokumen}</strong>
-                  <span>{summary.pihak_pertama} · {summary.pihak_kedua}</span>
+                <div className="nb-ws-pulse" aria-label="Workspace Pulse">
+                  <div className="nb-pulse-card">
+                    <span className="nb-pulse-icon nb-pulse-icon--blue">
+                      <FileText size={14} aria-hidden="true" />
+                    </span>
+                    <div className="nb-pulse-copy">
+                      <span className="nb-pulse-val">{formatNumber(workspaceStats.totalDocs)}</span>
+                      <span className="nb-pulse-lbl">Documents</span>
+                    </div>
+                  </div>
+                  <div className="nb-pulse-card nb-pulse-card--amber">
+                    <span className="nb-pulse-icon nb-pulse-icon--amber">
+                      <AlertCircle size={14} aria-hidden="true" />
+                    </span>
+                    <div className="nb-pulse-copy">
+                      <span className="nb-pulse-val">{formatNumber(workspaceStats.revisionCount)}</span>
+                      <span className="nb-pulse-lbl">Perlu Revisi</span>
+                    </div>
+                  </div>
+                  <div className="nb-pulse-card nb-pulse-card--rose">
+                    <span className="nb-pulse-icon nb-pulse-icon--rose">
+                      <ShieldAlert size={14} aria-hidden="true" />
+                    </span>
+                    <div className="nb-pulse-copy">
+                      <span className="nb-pulse-val">{formatNumber(workspaceStats.risksFlagged)}</span>
+                      <span className="nb-pulse-lbl">Risks Flagged</span>
+                    </div>
+                  </div>
+                  <div
+                    className="nb-pulse-card nb-pulse-card--emerald"
+                    title={`${formatNumber(workspaceStats.totalIndexedSources)} total indexed sources`}
+                  >
+                    <span className="nb-pulse-icon nb-pulse-icon--emerald">
+                      <BookOpenCheck size={14} aria-hidden="true" />
+                    </span>
+                    <div className="nb-pulse-copy">
+                      <span className="nb-pulse-val">
+                        {formatNumber(workspaceStats.activeRefs)}
+                        <small>/{formatNumber(workspaceStats.totalRefs)}</small>
+                      </span>
+                      <span className="nb-pulse-lbl">Active References</span>
+                    </div>
+                  </div>
                 </div>
-              )}
-              <div className="nb-docs-toolbar">
-                <div className="nb-count"><strong>{fill(t.nbDocCount, { n: formatNumber(docs.length) })}</strong></div>
-                <button
-                  className="nb-add-btn"
-                  type="button"
-                  onClick={() => {
-                    if (isTourDemoId(reportId)) {
-                      notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                      return;
-                    }
-                    setUploadOpen(true);
-                  }}
-                >
-                  <Sparkles size={14} className="nb-add-btn-icon" aria-hidden="true" />
-                  <span>{t.nbAnalyzeAnother}</span>
-                </button>
-                <label className="nb-search nb-search--small">
-                  <Search size={13} aria-hidden="true" />
-                  <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder={t.nbSearchDocs} aria-label={t.nbSearchDocs} />
-                  {docQuery && (
-                    <button type="button" className="nb-clear" onClick={() => setDocQuery('')} aria-label={t.cmSearchClear}>
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  )}
-                </label>
-              </div>
-              {visibleDocs.length > 0 ? (
-                <div className="nb-list" role="table" aria-label={t.nbDocTitle}>
+                <div className="nb-table-card">
+                  <div className="nb-docs-toolbar">
+                    <div className="nb-filter-group" role="group" aria-label="Filter documents">
+                      {filterIndicator.ready && (
+                        <span
+                          aria-hidden="true"
+                          className="nb-filter-pill-bg"
+                          style={{
+                            transform: `translateX(${filterIndicator.left}px)`,
+                            width: `${filterIndicator.width}px`,
+                          }}
+                        />
+                      )}
+                      <button
+                        ref={registerFilterRef('all')}
+                        type="button"
+                        className={`nb-filter-chip${docFilter === 'all' ? ' is-active' : ''}`}
+                        onClick={() => setDocFilter('all')}
+                      >
+                        All <span className="nb-filter-count">{formatNumber(workspaceStats.totalDocs)}</span>
+                      </button>
+                      <button
+                        ref={registerFilterRef('needs_revision')}
+                        type="button"
+                        className={`nb-filter-chip${docFilter === 'needs_revision' ? ' is-active' : ''}`}
+                        onClick={() => setDocFilter('needs_revision')}
+                      >
+                        Perlu Revisi <span className="nb-filter-count">{formatNumber(workspaceStats.revisionCount)}</span>
+                      </button>
+                      <button
+                        ref={registerFilterRef('draft')}
+                        type="button"
+                        className={`nb-filter-chip${docFilter === 'draft' ? ' is-active' : ''}`}
+                        onClick={() => setDocFilter('draft')}
+                      >
+                        Draf <span className="nb-filter-count">{formatNumber(workspaceStats.draftCount)}</span>
+                      </button>
+                    </div>
+                  <div className="nb-toolbar-right">
+                    <label className="nb-search nb-search--small">
+                      <Search size={13} aria-hidden="true" />
+                      <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder={t.nbSearchDocs} aria-label={t.nbSearchDocs} />
+                      {docQuery && (
+                        <button type="button" className="nb-clear" onClick={() => setDocQuery('')} aria-label={t.cmSearchClear}>
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      )}
+                    </label>
+                    <select
+                      className="nb-sort-select"
+                      value={docSort}
+                      onChange={(e) => setDocSort(e.target.value as 'latest' | 'most_risks' | 'name')}
+                      aria-label="Sort documents"
+                    >
+                      <option value="latest">Latest analyzed</option>
+                      <option value="most_risks">Most risks</option>
+                      <option value="name">Name</option>
+                    </select>
+                  </div>
+                </div>
+                {visibleDocs.length > 0 ? (
+                  <div className="nb-list" role="table" aria-label={t.nbDocTitle}>
                   <div className="nb-list-head" role="row">
                     <span role="columnheader">{t.nbColDocument}</span>
                     <span role="columnheader">{t.nbColReview}</span>
+                    <span role="columnheader">RISKS</span>
                     <span role="columnheader">{t.nbColAnalyzed}</span>
                     <span role="columnheader">{t.nbColType}</span>
                     <span role="columnheader" className="nb-col-actions">{t.nbColActions}</span>
@@ -1099,10 +1385,21 @@ export default function PenggunaNotebook() {
                         }}
                         title={t.nbDocSub}
                       >
+                        <span aria-hidden="true" className="nb-row-indicator" />
                         <span className="nb-row-name" role="cell">
                           <span className={`nb-file-icon ${EXT_ACCENTS[ext] ?? 'slate'}`}><FileText size={17} aria-hidden="true" /></span>
                           <span className="nb-row-title">
-                            <strong title={doc.filename}>{doc.filename}</strong>
+                            {(() => {
+                              const dotIdx = doc.filename.lastIndexOf('.');
+                              const baseName = dotIdx > 0 ? doc.filename.slice(0, dotIdx) : doc.filename;
+                              const extPart = dotIdx > 0 ? doc.filename.slice(dotIdx) : '';
+                              return (
+                                <strong title={doc.filename}>
+                                  {baseName}
+                                  {extPart && <span className="nb-filename-ext">{extPart}</span>}
+                                </strong>
+                              );
+                            })()}
                             <small>{doc.company_name || titleOf(doc.filename)}</small>
                             {docMuted ? (
                               <span className="nb-notif-pill nb-notif-pill--muted">
@@ -1149,8 +1446,28 @@ export default function PenggunaNotebook() {
                             );
                           })()}
                         </span>
+                        <span className="nb-row-risk" role="cell">
+                          {doc.analysis_status === 'analyzing' ? (
+                            <span className="nb-risk-pill nb-risk-pill--pending">Pending</span>
+                          ) : (() => {
+                            const fatal = doc.fatal_count ?? 0;
+                            const beresiko = doc.risk_count ?? 0;
+                            const totalRisk = fatal + beresiko;
+                            if (totalRisk > 0) {
+                              return (
+                                <span className={`nb-risk-pill ${fatal > 0 ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
+                                  {formatNumber(totalRisk)} {totalRisk === 1 ? 'Risk' : 'Risks'}
+                                </span>
+                              );
+                            }
+                            if ((doc.total_clauses ?? 0) > 0 || (doc.sesuai_count ?? 0) > 0) {
+                              return <span className="nb-risk-pill nb-risk-pill--emerald">Compliant</span>;
+                            }
+                            return <span className="nb-risk-pill nb-risk-pill--neutral">Analyzed</span>;
+                          })()}
+                        </span>
                         <span className="nb-row-cell" role="cell">{formatDate(doc.created_at)}</span>
-                        <span className="nb-type-cell" role="cell">{ext.toUpperCase() || 'FILE'}<Check size={13} aria-hidden="true" /></span>
+                        <span className="nb-type-cell" role="cell">{ext.toUpperCase() || 'FILE'}</span>
                         <span className="nb-actions-cell" role="cell" onClick={(e) => e.stopPropagation()}>
                           <DocumentActionMenu
                             doc={doc}
@@ -1205,51 +1522,52 @@ export default function PenggunaNotebook() {
                     );
                   })}
                 </div>
-              ) : (
-                <div className="nb-panel nb-panel--flat">
-                  <Inbox size={34} aria-hidden="true" />
-                  <h3>{t.homeNoMatchTitle}</h3>
-                  <p>{t.homeNoMatchBody}</p>
-                  <button className="nb-btn nb-btn--ghost" type="button" onClick={() => setDocQuery('')}>{t.cmClearFilters}</button>
+                ) : (
+                  <div className="nb-panel nb-panel--flat">
+                    <Inbox size={34} aria-hidden="true" />
+                    <h3>{t.homeNoMatchTitle}</h3>
+                    <p>{t.homeNoMatchBody}</p>
+                    <button className="nb-btn nb-btn--ghost" type="button" onClick={() => { setDocQuery(''); setDocFilter('all'); }}>{t.cmClearFilters}</button>
+                  </div>
+                )}
                 </div>
-              )}
+              </div>
               {/* Analysis moved out of the page: it lives embedded in the
                   document workspace (double-click a row above, phase-2c). */}
             </section>
 
             {/* ── right: summary preview of the SELECTED document ── */}
-            {previewOpen ? (
-              <aside className={switching ? 'nb-insight nb-insight--switching' : 'nb-insight'} data-tour="nb-preview">
-                <div className="nb-insight-heading">
-                  <div>
-                    <span className="nb-kicker">
-                      {fromExt === 'docx' || fromExt === 'doc'
-                        ? t.nbDocxViewer
-                        : t.nbPreviewKicker}
-                    </span>
-                    <h2 title={detail.filename}>{detail.filename}</h2>
-                  </div>
-                  <div className="nb-insight-actions">
-                    <Link
-                      to={`/contracts/${detail.id}/workspace`}
-                      className="nb-btn nb-btn--primary"
-                      data-tour="nb-open-workspace"
-                      style={{ padding: '6px 12px', fontSize: '0.78rem', textDecoration: 'none' }}
-                    >
-                      {t.homeOpenWorkspace}
-                    </Link>
+            <aside
+              className={`nb-insight${selectedId ? ' is-open' : ''}${switching ? ' nb-insight--switching' : ''}`}
+              data-tour="nb-preview"
+              inert={!selectedId ? true : undefined}
+            >
+              <div className="nb-insight-inner">
+                {selectedId && !detail ? (
+                  <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
+                ) : detail ? (
+                  <div key={detail.id} className="animate-preview-fade nb-insight-content">
+                    <div className="nb-insight-heading">
+                      <div>
+                        <span className="nb-kicker">
+                          {fromExt === 'docx' || fromExt === 'doc'
+                            ? 'DOCX PREVIEW'
+                            : t.nbPreviewLabel}
+                        </span>
+                      </div>
+                      <div className="nb-insight-actions">
+                        <button
+                          type="button"
+                          className="group nb-row-action-btn"
+                          onClick={() => setSelectedId(null)}
+                          title="Close preview (Esc)"
+                          aria-label="Close preview"
+                        >
+                          <X size={15} className="icon-plus-spin" aria-hidden="true" />
+                        </button>
                     <button
                       type="button"
-                      className="nb-row-action-btn"
-                      onClick={() => setPreviewOpen(false)}
-                      title={t.nbPreviewLabel}
-                      aria-label={t.nbPreviewLabel}
-                    >
-                      <X size={15} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="nb-row-action-btn"
+                      className="group nb-row-action-btn"
                       onClick={() => {
                         if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
                           notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -1260,11 +1578,11 @@ export default function PenggunaNotebook() {
                       title={t.nbRenameDoc}
                       aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
                     >
-                      <Pencil size={15} aria-hidden="true" />
+                      <Pencil size={15} className="icon-pencil-flick" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
-                      className="nb-row-action-btn nb-row-action-btn--delete"
+                      className="group nb-row-action-btn nb-row-action-btn--delete"
                       onClick={() => {
                         if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
                           notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -1275,93 +1593,183 @@ export default function PenggunaNotebook() {
                       title={t.nbDeleteDoc}
                       aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
                     >
-                      <Trash2 size={15} aria-hidden="true" />
+                      <Trash2 size={15} className="icon-trash-wiggle" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
                 <div className="nb-selected">
-                  <span className={`nb-file-icon ${EXT_ACCENTS[fromExt] ?? 'slate'}`}><FileText size={18} aria-hidden="true" /></span>
-                  <span className="nb-selected-copy">
-                    <strong title={detail.filename}>{titleOf(detail.filename)}</strong>
-                    <span>{summary?.jenis_dokumen ?? notebookName} · {extOf(detail.filename).toUpperCase() || 'FILE'}</span>
-                  </span>
-                </div>
-                <div className="nb-preview-toolbar">
-                  <span><Eye size={14} aria-hidden="true" /> {t.nbPreviewLabel}</span>
-                  <span>{t.nbPreviewNote}</span>
-                </div>
-                {srcPreview.state === 'ready' ? (
-                  srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
-                    <div className="nb-frame nb-frame--docx">
-                      <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} />
-                    </div>
-                  ) : srcPreview.url ? (
-                    <iframe
-                      className="nb-frame"
-                      src={srcPreview.url}
-                      title={`${t.nbPreviewLabel}: ${detail.filename}`}
-                    />
-                  ) : null
-                ) : srcPreview.state === 'loading' ? (
-                  <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
-                ) : (
-                  <div className="nb-paper">
-                    <div className="nb-paper-top"><span>LEGAL ANALYZER SOURCE</span><span>{extOf(detail.filename).toUpperCase() || 'FILE'}</span></div>
-                    <h3>{titleOf(detail.filename)}</h3>
-                    <div className="nb-rule" aria-hidden="true" />
-                    <p>{summary?.pokok_perjanjian || '—'}</p>
-                    {summary && (
-                      <div className="nb-grid">
-                        <div><span>{t.nbParties1}</span><strong title={summary.pihak_pertama}>{summary.pihak_pertama}</strong></div>
-                        <div><span>{t.nbParties2}</span><strong title={summary.pihak_kedua}>{summary.pihak_kedua}</strong></div>
-                        <div><span>{t.nbSector}</span><strong>{summary.sektor_bisnis}</strong></div>
-                        <div><span>{t.nbScore}</span><strong>{formatNumber(Number(summary.skor_kepatuhan ?? 0))}%</strong></div>
-                      </div>
-                    )}
-                    <div className="nb-lines" aria-hidden="true"><span /><span /><span /><span /><span /></div>
-                    <div className="nb-page-number">01</div>
+                  <div className="nb-selected-main">
+                    <span className={`nb-file-icon ${EXT_ACCENTS[fromExt] ?? 'slate'}`}><FileText size={18} aria-hidden="true" /></span>
+                    <span className="nb-selected-copy">
+                      <strong title={detail.filename}>{titleOf(detail.filename).replace(/_/g, '_\u200B')}</strong>
+                      <span>{summary?.jenis_dokumen ?? notebookName} · {extOf(detail.filename).toUpperCase() || 'FILE'}</span>
+                      <small className="nb-selected-meta">
+                        {summary?.pihak_pertama || summary?.pihak_kedua
+                          ? `${summary?.pihak_pertama || '—'} · ${summary?.pihak_kedua || '—'}`
+                          : `Analyzed ${formatDate(detail.created_at)}`}
+                      </small>
+                    </span>
                   </div>
-                )}
+                  <Link
+                    to={`/contracts/${detail.id}/workspace`}
+                    className="group btn-press-cue nb-btn nb-btn--dark nb-open-ws-btn"
+                    data-tour="nb-open-workspace"
+                  >
+                    <span>{t.homeOpenWorkspace}</span>
+                    <ArrowRight size={14} className="icon-arrow-right" aria-hidden="true" />
+                  </Link>
+                </div>
+                {(() => {
+                  const totalFindings = (summary?.fatal ?? 0) + (summary?.beresiko ?? 0);
+                  const hasRevisionSignal = detail.review_status === 'needs_revision' || totalFindings > 0;
+                  const findingsList = (detail.results?.results ?? []).filter((r) => {
+                    const st = String(r.status || '').toUpperCase();
+                    return st === 'FATAL' || st === 'BERESIKO' || st === 'BERISIKO';
+                  });
+                  return (
+                    <>
+                      <div className="nb-preview-toolbar" role="tablist" aria-label="Document drawer view">
+                        <span
+                          aria-hidden="true"
+                          className={`nb-preview-pill${previewTab === 'analysis' ? ' is-analysis' : ''}`}
+                        />
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={previewTab === 'preview'}
+                          className={`nb-preview-tab${previewTab === 'preview' ? ' is-active' : ''}`}
+                          onClick={() => setPreviewTab('preview')}
+                        >
+                          <Eye size={13} aria-hidden="true" /> {t.nbPreviewLabel}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={previewTab === 'analysis'}
+                          className={`nb-preview-tab${previewTab === 'analysis' ? ' is-active' : ''}`}
+                          onClick={() => setPreviewTab('analysis')}
+                        >
+                          {hasRevisionSignal && <span className="nb-tab-dot" aria-hidden="true" />}
+                          <span>{t.nbPreviewNote}</span>
+                          <span className={`nb-tab-badge${totalFindings > 0 ? ' is-warn' : ''}`}>
+                            {formatNumber(totalFindings)}
+                          </span>
+                        </button>
+                      </div>
+                      {previewTab === 'analysis' ? (
+                        <div className="nb-analysis-preview">
+                          <div className="nb-analysis-score-row">
+                            <div>
+                              <span className="nb-kicker">{t.nbScore}</span>
+                              <strong>{formatNumber(Number(summary?.skor_kepatuhan ?? 0))}%</strong>
+                            </div>
+                            <div className="nb-analysis-counts">
+                              <span className="nb-risk-pill nb-risk-pill--rose">
+                                {formatNumber(summary?.fatal ?? 0)} Fatal
+                              </span>
+                              <span className="nb-risk-pill nb-risk-pill--amber">
+                                {formatNumber(summary?.beresiko ?? 0)} Beresiko
+                              </span>
+                              <span className="nb-risk-pill nb-risk-pill--emerald">
+                                {formatNumber(summary?.sesuai ?? 0)} Sesuai
+                              </span>
+                            </div>
+                          </div>
+                          {summary?.pokok_perjanjian && (
+                            <p className="nb-analysis-summary-text">{summary.pokok_perjanjian}</p>
+                          )}
+                          {findingsList.length > 0 ? (
+                            <div className="nb-analysis-findings">
+                              <span className="nb-kicker">Flagged clauses ({formatNumber(findingsList.length)})</span>
+                              <ul>
+                                {findingsList.slice(0, 4).map((item, idx) => {
+                                  const isFatal = String(item.status || '').toUpperCase() === 'FATAL';
+                                  return (
+                                    <li key={`${item.pasal}-${idx}`}>
+                                      <span className={`nb-risk-pill ${isFatal ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
+                                        {isFatal ? 'FATAL' : 'RISK'}
+                                      </span>
+                                      <div>
+                                        <strong>{item.pasal || item.judul || `Clause ${idx + 1}`}</strong>
+                                        {item.judul && item.pasal ? <span>{item.judul}</span> : null}
+                                      </div>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          ) : (
+                            <p className="nb-analysis-clean">No fatal or risky clauses flagged in this document.</p>
+                          )}
+                        </div>
+                      ) : srcPreview.state === 'ready' ? (
+                        srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
+                          <div className="nb-frame nb-frame--docx">
+                            <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} />
+                          </div>
+                        ) : srcPreview.url ? (
+                          <iframe
+                            className="nb-frame"
+                            src={srcPreview.url}
+                            title={`${t.nbPreviewLabel}: ${detail.filename}`}
+                          />
+                        ) : null
+                      ) : srcPreview.state === 'loading' ? (
+                        <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
+                      ) : (
+                        <div className="nb-paper">
+                          <div className="nb-paper-top"><span>LEGAL ANALYZER SOURCE</span><span>{extOf(detail.filename).toUpperCase() || 'FILE'}</span></div>
+                          <h3>{titleOf(detail.filename)}</h3>
+                          <div className="nb-rule" aria-hidden="true" />
+                          <p>{summary?.pokok_perjanjian || '—'}</p>
+                          {summary && (
+                            <div className="nb-grid">
+                              <div><span>{t.nbParties1}</span><strong title={summary.pihak_pertama}>{summary.pihak_pertama}</strong></div>
+                              <div><span>{t.nbParties2}</span><strong title={summary.pihak_kedua}>{summary.pihak_kedua}</strong></div>
+                              <div><span>{t.nbSector}</span><strong>{summary.sektor_bisnis}</strong></div>
+                              <div><span>{t.nbScore}</span><strong>{formatNumber(Number(summary.skor_kepatuhan ?? 0))}%</strong></div>
+                            </div>
+                          )}
+                          <div className="nb-lines" aria-hidden="true"><span /><span /><span /><span /><span /></div>
+                          <div className="nb-page-number">01</div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="nb-caption">
                   <CheckCircle2 size={14} aria-hidden="true" />
                   {srcPreview.state === 'ready' ? t.nbCaptionFile : t.nbPreviewCaption}
                 </div>
-                {detail && (Array.isArray(detail.results?.missing_clauses) && detail.results.missing_clauses.length > 0) && (
-                  <div style={{ marginTop: 12 }}>
-                    <MissingClausesPanel
-                      reportId={detail.id}
-                      contractType={detail.results?.detected_contract_type || 'GENERAL'}
-                      gaps={detail.results.missing_clauses}
-                      canEditDocument={false}
-                      defaultCollapsed={false}
-                      onGapsChange={(nextGaps, nextType) => {
-                        setDetail((prev) =>
-                          prev
-                            ? {
-                              ...prev,
-                              results: {
-                                ...prev.results,
-                                missing_clauses: nextGaps,
-                                ...(nextType ? { detected_contract_type: nextType } : {}),
-                              },
-                            }
-                            : prev
-                        );
-                      }}
-                    />
+                    {detail && (Array.isArray(detail.results?.missing_clauses) && detail.results.missing_clauses.length > 0) && (
+                      <div style={{ marginTop: 12 }}>
+                        <MissingClausesPanel
+                          reportId={detail.id}
+                          contractType={detail.results?.detected_contract_type || 'GENERAL'}
+                          gaps={detail.results.missing_clauses}
+                          canEditDocument={false}
+                          defaultCollapsed={false}
+                          onGapsChange={(nextGaps, nextType) => {
+                            setDetail((prev) =>
+                              prev
+                                ? {
+                                  ...prev,
+                                  results: {
+                                    ...prev.results,
+                                    missing_clauses: nextGaps,
+                                    ...(nextType ? { detected_contract_type: nextType } : {}),
+                                  },
+                                }
+                                : prev
+                            );
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-              </aside>
-            ) : (
-              <button
-                type="button"
-                className="nb-preview-reopen"
-                onClick={() => setPreviewOpen(true)}
-              >
-                <Eye size={14} aria-hidden="true" />
-                <span>{t.nbPreviewLabel}</span>
-              </button>
-            )}
+                ) : null}
+              </div>
+            </aside>
           </div>
         )}
       </main>
@@ -1380,7 +1788,11 @@ export default function PenggunaNotebook() {
       {refUploadOpen && (
         <InternalRefUploadModal
           reportId={reportId}
-          onClose={() => setRefUploadOpen(false)}
+          initialFiles={droppedRefFiles}
+          onClose={() => {
+            setRefUploadOpen(false);
+            setDroppedRefFiles([]);
+          }}
           onUploaded={refetchRefList}
         />
       )}

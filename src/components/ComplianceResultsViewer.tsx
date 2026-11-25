@@ -1,13 +1,13 @@
-import { 
-  AlertCircle, 
-  CheckCircle, 
-  AlertTriangle, 
-  XCircle, 
-  ChevronDown, 
-  Info, 
-  ShieldCheck, 
-  ArrowUpDown, 
-  ChevronsUpDown, 
+import {
+  AlertCircle,
+  CheckCircle,
+  AlertTriangle,
+  XCircle,
+  ChevronDown,
+  Info,
+  ShieldCheck,
+  ArrowUpDown,
+  ChevronsUpDown,
   FileText,
   BookOpen,
   Check,
@@ -30,6 +30,129 @@ import VerbatimLawDrawer from './VerbatimLawDrawer';
 function formatClauseDisplay(raw?: string): string {
   if (!raw) return '';
   return raw.replace(/\[seg_\d+\]\s*/gi, '').trim();
+}
+
+function splitPipeRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((c) => c.trim());
+}
+
+function isMarkdownSeparatorLine(line: string): boolean {
+  return /^[\s|:-]+$/.test(line) && line.includes('-');
+}
+
+function isPipeTableLine(line: string): boolean {
+  if (!line.includes('|')) return false;
+  return splitPipeRow(line).length >= 2;
+}
+
+function renderFormattedClause(raw?: string): React.ReactNode {
+  const cleaned = formatClauseDisplay(raw);
+  if (!cleaned) return null;
+
+  const lines = cleaned.replace(/\r\n?/g, '\n').split('\n');
+  const nodes: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i++;
+      continue;
+    }
+
+    // 1. Consecutive pipe-delimited rows -> HTML table
+    if (isPipeTableLine(line)) {
+      const tableLines: string[] = [];
+      let j = i;
+      while (j < lines.length && lines[j].trim() && isPipeTableLine(lines[j].trim())) {
+        tableLines.push(lines[j].trim());
+        j++;
+      }
+      const dataLines = tableLines.filter((l) => !isMarkdownSeparatorLine(l));
+      if (dataLines.length >= 2) {
+        const parsedRows = dataLines.map(splitPipeRow);
+        const maxCols = Math.max(...parsedRows.map((r) => r.length));
+        const headerRow = [...parsedRows[0]];
+        const bodyRows = parsedRows.slice(1).map((r) => [...r]);
+
+        // Handle Word tables with an empty top-left corner cell (e.g. "Tier 1 | Tier 2 | Tier 3" above 4-column rows)
+        if (headerRow.length === maxCols - 1 && bodyRows.some((r) => r.length === maxCols)) {
+          headerRow.unshift('');
+        }
+        while (headerRow.length < maxCols) headerRow.push('');
+        for (const r of bodyRows) {
+          while (r.length < maxCols) r.push('');
+        }
+
+        nodes.push(
+          <div key={`tbl-${i}`} className="clause-fmt-table-wrap">
+            <table className="clause-fmt-table">
+              <thead>
+                <tr>
+                  {headerRow.map((cell, ci) => (
+                    <th key={ci}>{cell}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((cell, ci) => (
+                      <td key={ci} className={ci === 0 && headerRow[0] === '' ? 'clause-fmt-row-label' : undefined}>
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        i = j;
+        continue;
+      }
+    }
+
+    // 2. Short uppercase heading (e.g., LAMPIRAN 2: HARGA LAYANAN, PASAL 5)
+    const isHeading =
+      line.length <= 90 &&
+      !line.endsWith('.') &&
+      line === line.toUpperCase() &&
+      /[A-Z]{3,}/.test(line);
+    if (isHeading) {
+      nodes.push(
+        <div key={`h-${i}`} className="clause-fmt-heading">
+          {line}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // 3. Numbered / lettered / bulleted list items
+    const listMatch = line.match(/^((?:\d+(?:\.\d+)*\.|\(\d+\)|[a-zA-Z]\.|\([a-zA-Z]\)|[-•*]))\s+(.+)$/);
+    if (listMatch) {
+      nodes.push(
+        <div key={`li-${i}`} className="clause-fmt-list-item">
+          <span className="clause-fmt-marker">{listMatch[1]}</span>
+          <span>{listMatch[2]}</span>
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // 4. Regular paragraph
+    nodes.push(
+      <p key={`p-${i}`} className="clause-fmt-p">
+        {line}
+      </p>
+    );
+    i++;
+  }
+
+  return <div className="clause-fmt-root">{nodes}</div>;
 }
 
 function formatStatutoryText(raw?: string): string {
@@ -77,6 +200,31 @@ export interface SupportingRegulation {
   last_verified_at?: string | null;
   detail_url?: string | null;
   amended_by?: AmendmentLink[];
+  confidence_pct?: number;
+  similarity_pct?: number;
+  rerank_score?: number | null;
+}
+
+function getConfidencePillStyle(pct: number): React.CSSProperties {
+  if (pct >= 80) {
+    return {
+      background: 'rgba(16, 185, 129, 0.14)',
+      color: '#059669',
+      border: '1px solid rgba(16, 185, 129, 0.3)',
+    };
+  }
+  if (pct >= 65) {
+    return {
+      background: 'rgba(37, 99, 235, 0.12)',
+      color: '#2563eb',
+      border: '1px solid rgba(37, 99, 235, 0.28)',
+    };
+  }
+  return {
+    background: 'rgba(245, 158, 11, 0.14)',
+    color: '#b45309',
+    border: '1px solid rgba(245, 158, 11, 0.32)',
+  };
 }
 
 export interface ClauseBullet {
@@ -94,6 +242,11 @@ export interface ComplianceResult {
   rekomendasi: string;
   ai_analysis?: string;
   supporting_regulations: SupportingRegulation[];
+  violation_sources?: string[];
+  violated_rules?: string[];
+  violated_rule_categories?: string[];
+  tindakan_disarankan?: 'PERTAHANKAN' | 'TINJAU_REVISI' | 'PERTIMBANGKAN_HAPUS' | null;
+  saran_tindakan?: string;
   judul?: string;
   deskripsi?: string;
   teks?: string;
@@ -124,6 +277,47 @@ export interface ComplianceSummary {
   klausul_merugikan?: number;
   klausul_netral?: number;
   skor_posisi?: number;
+}
+
+export interface BilingualGlossaryEntry {
+  id: string;
+  en: string;
+  id_term: string;
+  source?: 'auto' | 'manual';
+  segment_id?: string;
+}
+
+export interface PlaybookRuleFinding {
+  rule_title: string;
+  category: string;
+  severity?: string;
+  status: 'VIOLATED' | 'COMPLIANT';
+  explanation: string;
+  recommendation?: string;
+  preferred_fallback?: string;
+}
+
+export interface PlaybookClauseResult {
+  pasal: string;
+  isi_pasal: string;
+  status: 'FATAL' | 'SESUAI' | string;
+  matched_categories: string[];
+  violated_count: number;
+  compliant_count: number;
+  rule_findings: PlaybookRuleFinding[];
+}
+
+export interface TerminologyMismatch {
+  segment_id: string;
+  segment_index: number;
+  clause_label: string;
+  direction: 'en_to_id' | 'id_to_en';
+  source_term: string;
+  expected_term: string;
+  matched_text?: string;
+  reason?: string;
+  en_snippet: string;
+  id_snippet: string;
 }
 
 interface ComplianceResultsViewerProps {
@@ -181,6 +375,42 @@ export default function ComplianceResultsViewer({
 }: ComplianceResultsViewerProps) {
   // Hook must run before early return
   const { formatDate, dateFormat, locale } = useDateFormatters();
+  const [termGlossary, setTermGlossary] = useState<BilingualGlossaryEntry[]>([]);
+  const [termMismatches, setTermMismatches] = useState<TerminologyMismatch[]>([]);
+  const [termExpanded, setTermExpanded] = useState(true);
+  const [playbookResults, setPlaybookResults] = useState<PlaybookClauseResult[]>([]);
+  const [expandedPlaybookKeys, setExpandedPlaybookKeys] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    if (!reportId) {
+      setTermGlossary([]);
+      setTermMismatches([]);
+      setPlaybookResults([]);
+      return;
+    }
+    let cancelled = false;
+    api.get(`/api/contracts/${reportId}/editor/glossary`)
+      .then((res) => {
+        if (cancelled) return;
+        setTermGlossary(Array.isArray(res.data?.glossary) ? res.data.glossary : []);
+        setTermMismatches(Array.isArray(res.data?.mismatches) ? res.data.mismatches : []);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTermGlossary([]);
+          setTermMismatches([]);
+        }
+      });
+    api.get(`/api/custom-rules/report/${reportId}`)
+      .then((res) => {
+        if (cancelled) return;
+        setPlaybookResults(Array.isArray(res.data?.playbook_results) ? res.data.playbook_results : []);
+      })
+      .catch(() => {
+        if (!cancelled) setPlaybookResults([]);
+      });
+    return () => { cancelled = true; };
+  }, [reportId]);
   const t = useStrings();
   const isIndo = locale.startsWith('id');
 
@@ -201,6 +431,7 @@ export default function ComplianceResultsViewer({
           filename: filename || 'Contract_Analysis',
           summary,
           results,
+          playbook_results: playbookResults,
           locale,
         },
         { responseType: 'blob' },
@@ -268,24 +499,8 @@ export default function ComplianceResultsViewer({
     };
   }, [results]);
 
-  // Initial expanded set: open high risk items (FATAL, BERESIKO) by default.
-  // If all are neutral/unregulated, expand the first clause so layout is immediately discoverable.
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => {
-    const set = new Set<string>();
-    if (!results) return set;
-    let highRiskCount = 0;
-    results.forEach((item, idx) => {
-      const key = `${item.pasal}-${idx}`;
-      if (item.status === 'FATAL' || item.status === 'BERESIKO') {
-        set.add(key);
-        highRiskCount++;
-      }
-    });
-    if (highRiskCount === 0 && results.length > 0) {
-      set.add(`${results[0].pasal}-0`);
-    }
-    return set;
-  });
+  // All clause accordions start collapsed by default.
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
 
   if (!results) return null;
 
@@ -326,7 +541,7 @@ export default function ComplianceResultsViewer({
     switch (status) {
       case 'SESUAI': return 'status-chip--unchanged';
       case 'BERESIKO': return 'status-chip--changed';
-      case 'FATAL': return 'status-chip--fatal'; 
+      case 'FATAL': return 'status-chip--fatal';
       default: return 'status-chip--new';
     }
   };
@@ -613,7 +828,15 @@ export default function ComplianceResultsViewer({
         <div className="clause-position-pending">{t.crNotAssessed}</div>
       )}
 
-      {/* ── Side-by-Side Clause Accordions ── */}
+      {/* ── Part 1: Side-by-Side Regulatory Compliance Accordions ── */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '14px 0 8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Scale size={16} style={{ color: 'var(--accent-color, #2563eb)' }} />
+          <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+            {isIndo ? 'Bagian 1 — Kepatuhan Regulasi (Internal & Eksternal)' : 'Part 1 — Regulatory Compliance (Internal & External Regulations)'}
+          </span>
+        </div>
+      </div>
       <div className="clause-audit-list">
         {filteredResults.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '32px 16px', background: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
@@ -641,6 +864,83 @@ export default function ComplianceResultsViewer({
                   </button>
 
                   <div className="clause-audit-header-right">
+                    {item.tindakan_disarankan &&
+                      (item.status === 'TIDAK DIATUR' ||
+                        (item.status === 'SESUAI' && item.posisi_perusahaan === 'MERUGIKAN')) && (() => {
+                          const cfg =
+                            item.tindakan_disarankan === 'PERTIMBANGKAN_HAPUS'
+                              ? {
+                                label: isIndo ? 'Pertimbangkan Dihapus' : 'Consider Removing',
+                                bg: 'rgba(225, 29, 72, 0.1)',
+                                color: '#be123c',
+                                border: 'rgba(225, 29, 72, 0.28)',
+                              }
+                              : item.tindakan_disarankan === 'TINJAU_REVISI'
+                                ? {
+                                  label: isIndo ? 'Perlu Ditinjau / Revisi' : 'Review / Revise',
+                                  bg: 'rgba(245, 158, 11, 0.14)',
+                                  color: '#b45309',
+                                  border: 'rgba(245, 158, 11, 0.34)',
+                                }
+                                : {
+                                  label: isIndo ? 'Dapat Dipertahankan' : 'Safe to Keep',
+                                  bg: 'rgba(100, 116, 139, 0.1)',
+                                  color: 'var(--text-secondary)',
+                                  border: 'var(--border-color)',
+                                };
+                          return (
+                            <span
+                              className="citation-badge"
+                              style={{
+                                background: cfg.bg,
+                                color: cfg.color,
+                                borderColor: cfg.border,
+                              }}
+                              title={item.saran_tindakan || cfg.label}
+                            >
+                              {cfg.label}
+                            </span>
+                          );
+                        })()}
+                    {Array.isArray(item.violation_sources) && item.violation_sources.includes('internal_policy') && (
+                      <span
+                        className="citation-badge"
+                        style={{
+                          background: 'rgba(124, 58, 237, 0.12)',
+                          color: '#7c3aed',
+                          borderColor: 'rgba(124, 58, 237, 0.3)',
+                          maxWidth: '220px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          display: 'inline-block',
+                        }}
+                        title={
+                          item.violated_rules?.length
+                            ? `Internal Policy: ${item.violated_rules.join(', ')}`
+                            : 'Internal Policy / Playbook'
+                        }
+                      >
+                        {isIndo ? 'Kebijakan Internal' : 'Internal Policy'}
+                        {item.violated_rule_categories?.length
+                          ? ` · ${item.violated_rule_categories.join(', ')}`
+                          : item.violated_rules?.length
+                            ? ` · ${item.violated_rules[0]}`
+                            : ''}
+                      </span>
+                    )}
+                    {Array.isArray(item.violation_sources) && item.violation_sources.includes('external_regulation') && (
+                      <span
+                        className="citation-badge"
+                        style={{
+                          background: 'rgba(37, 99, 235, 0.1)',
+                          color: '#2563eb',
+                          borderColor: 'rgba(37, 99, 235, 0.28)',
+                        }}
+                      >
+                        {isIndo ? 'Regulasi Eksternal' : 'External Regulation'}
+                      </span>
+                    )}
                     {onPinClause && (
                       <button
                         type="button"
@@ -702,7 +1002,7 @@ export default function ComplianceResultsViewer({
                             </span>
                           </div>
                           <div className="clause-comparison-body">
-                            {formatClauseDisplay(item.isi_pasal) || (
+                            {renderFormattedClause(item.isi_pasal) || (
                               <em className="text-slate-400">
                                 {isIndo ? 'Teks klausul tidak terekstraksi spesifik.' : 'No clause text extracted.'}
                               </em>
@@ -718,9 +1018,30 @@ export default function ComplianceResultsViewer({
                               {isIndo ? 'Ketentuan Regulasi Resmi' : 'Statutory Requirement'}
                             </span>
                             {primaryReg ? (
-                              <span className="clause-comparison-badge" title={`${primaryReg.jenis} ${primaryReg.nomor}`}>
-                                {primaryReg.jenis} {primaryReg.nomor}
-                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                {typeof primaryReg.confidence_pct === 'number' && (
+                                  <span
+                                    style={{
+                                      ...getConfidencePillStyle(primaryReg.confidence_pct),
+                                      fontSize: '0.7rem',
+                                      fontWeight: 700,
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                    title={
+                                      `AI Match Confidence: ${primaryReg.confidence_pct}%` +
+                                      (typeof primaryReg.similarity_pct === 'number' ? ` · Vector Similarity: ${primaryReg.similarity_pct}%` : '') +
+                                      (typeof primaryReg.rerank_score === 'number' ? ` · Reranker Score: ${primaryReg.rerank_score}` : '')
+                                    }
+                                  >
+                                    {primaryReg.confidence_pct}% {isIndo ? 'keyakinan' : 'confidence'}
+                                  </span>
+                                )}
+                                <span className="clause-comparison-badge" title={`${primaryReg.jenis} ${primaryReg.nomor}`}>
+                                  {primaryReg.jenis} {primaryReg.nomor}
+                                </span>
+                              </div>
                             ) : (
                               <span className="clause-comparison-badge">KUHPerdata</span>
                             )}
@@ -832,6 +1153,20 @@ export default function ComplianceResultsViewer({
                             </p>
                           </div>
                         )}
+
+                        {(item.saran_tindakan || item.catatan_posisi) &&
+                          (item.status === 'TIDAK DIATUR' ||
+                            (item.status === 'SESUAI' && item.posisi_perusahaan === 'MERUGIKAN')) && (
+                            <div className="clause-ai-impact-box" style={{ marginTop: '8px' }}>
+                              <strong className="flex items-center gap-1.5" style={{ fontSize: '0.78rem', color: 'var(--text-primary)', marginBottom: '3px' }}>
+                                <AlertCircle size={13} className="text-amber-400" />
+                                {isIndo ? 'Saran Pertimbangan Tim Legal (AI Advisory)' : 'Legal Team Advisory'}
+                              </strong>
+                              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+                                {item.saran_tindakan || item.catatan_posisi}
+                              </p>
+                            </div>
+                          )}
                       </div>
 
                       {/* 3. Actionable Redline Recommendation Box */}
@@ -880,6 +1215,256 @@ export default function ComplianceResultsViewer({
         )}
       </div>
 
+      {playbookResults.length > 0 && (
+        <div style={{ marginTop: '24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <ShieldCheck size={16} style={{ color: '#7c3aed' }} />
+              <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                {isIndo ? 'Bagian 2 — Pemeriksaan Legal Playbook (Aturan Internal)' : 'Part 2 — Legal Playbook Rules Check'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.76rem', fontWeight: 600 }}>
+              <span style={{ padding: '2px 9px', borderRadius: '999px', background: 'rgba(239, 68, 68, 0.12)', color: '#dc2626' }}>
+                {playbookResults.filter((p) => p.violated_count > 0).length} {isIndo ? 'Melanggar' : 'Violated'}
+              </span>
+              <span style={{ padding: '2px 9px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.12)', color: '#059669' }}>
+                {playbookResults.filter((p) => p.violated_count === 0).length} {isIndo ? 'Sesuai' : 'Compliant'}
+              </span>
+            </div>
+          </div>
+
+          <div className="clause-audit-list">
+            {playbookResults.map((pr, pIdx) => {
+              const pKey = `pb-${pr.pasal}-${pIdx}`;
+              const isOpen = expandedPlaybookKeys.has(pKey);
+              const hasViolations = pr.violated_count > 0;
+              return (
+                <div key={pKey} className={`clause-audit-card ${hasViolations ? 'clause-tone-fatal' : 'clause-tone-compliant'}`}>
+                  <div className="clause-audit-header">
+                    <button
+                      type="button"
+                      className="clause-audit-toggle"
+                      onClick={() =>
+                        setExpandedPlaybookKeys((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(pKey)) next.delete(pKey);
+                          else next.add(pKey);
+                          return next;
+                        })
+                      }
+                      aria-expanded={isOpen}
+                    >
+                      <ChevronDown size={18} className={`clause-chevron ${isOpen ? 'clause-chevron--open' : ''}`} aria-hidden="true" />
+                      <span className="clause-pasal-title">{pr.pasal}</span>
+                      <span className={`clause-pasal-preview ${isOpen ? 'clause-pasal-preview--hidden' : ''}`}>
+                        {pr.isi_pasal}
+                      </span>
+                    </button>
+
+                    <div className="clause-audit-header-right">
+                      {pr.matched_categories?.map((cat) => (
+                        <span
+                          key={cat}
+                          className="citation-badge"
+                          style={{
+                            background: 'rgba(124, 58, 237, 0.1)',
+                            color: '#7c3aed',
+                            borderColor: 'rgba(124, 58, 237, 0.28)',
+                          }}
+                        >
+                          {cat}
+                        </span>
+                      ))}
+                      <span
+                        className="citation-badge"
+                        style={
+                          hasViolations
+                            ? { background: 'rgba(239, 68, 68, 0.12)', color: '#dc2626', borderColor: 'rgba(239, 68, 68, 0.3)', fontWeight: 700 }
+                            : { background: 'rgba(16, 185, 129, 0.12)', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.3)', fontWeight: 700 }
+                        }
+                      >
+                        {hasViolations
+                          ? `${pr.violated_count} ${isIndo ? 'Pelanggaran' : pr.violated_count === 1 ? 'Violation' : 'Violations'}`
+                          : (isIndo ? 'Sesuai Playbook' : 'Playbook Compliant')}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div style={{ padding: '12px 16px 16px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', background: 'var(--bg-element)', padding: '10px 12px', borderRadius: '8px' }}>
+                        {pr.isi_pasal}
+                      </div>
+                      {pr.rule_findings.map((f, fIdx) => {
+                        const isViol = f.status === 'VIOLATED';
+                        return (
+                          <div
+                            key={`${f.rule_title}-${fIdx}`}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: '8px',
+                              border: `1px solid ${isViol ? 'rgba(239, 68, 68, 0.28)' : 'rgba(16, 185, 129, 0.28)'}`,
+                              background: isViol ? 'rgba(239, 68, 68, 0.04)' : 'rgba(16, 185, 129, 0.04)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px',
+                              fontSize: '0.82rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                              <strong style={{ color: 'var(--text-primary)' }}>{f.rule_title}</strong>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontSize: '0.72rem', color: '#7c3aed', fontWeight: 600 }}>{f.category}</span>
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    padding: '2px 7px',
+                                    borderRadius: '999px',
+                                    background: isViol ? 'rgba(239, 68, 68, 0.14)' : 'rgba(16, 185, 129, 0.14)',
+                                    color: isViol ? '#dc2626' : '#059669',
+                                  }}
+                                >
+                                  {isViol ? 'VIOLATED' : 'COMPLIANT'}
+                                </span>
+                              </div>
+                            </div>
+                            {f.explanation && <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{f.explanation}</p>}
+                            {isViol && f.recommendation && (
+                              <p style={{ margin: '2px 0 0', color: 'var(--text-primary)' }}>
+                                <strong>{isIndo ? 'Saran:' : 'Recommendation:'}</strong> {f.recommendation}
+                              </p>
+                            )}
+                            {isViol && f.preferred_fallback && (
+                              <div style={{ marginTop: '4px', padding: '6px 8px', borderRadius: '6px', background: 'rgba(124, 58, 237, 0.06)', fontSize: '0.78rem' }}>
+                                <strong>{isIndo ? 'Fallback Playbook:' : 'Preferred Fallback:'}</strong> {f.preferred_fallback}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {(termGlossary.length > 0 || termMismatches.length > 0) && (
+        <div
+          className="compliance-section-card"
+          style={{
+            marginTop: '20px',
+            border: '1px solid var(--border-subtle, rgba(148,163,184,0.22))',
+            borderRadius: '12px',
+            background: 'var(--bg-surface, var(--card-bg, #fff))',
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setTermExpanded((prev) => !prev)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '14px 18px',
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              color: 'inherit',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <BookOpen size={18} style={{ color: 'var(--accent-primary, #2563eb)' }} />
+              <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>
+                Terminology Consistency (Bilingual)
+              </span>
+              {termMismatches.length > 0 ? (
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    color: '#d97706',
+                  }}
+                >
+                  {termMismatches.length} mismatch{termMismatches.length === 1 ? '' : 'es'}
+                </span>
+              ) : (
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    color: '#059669',
+                  }}
+                >
+                  All {termGlossary.length} defined terms consistent
+                </span>
+              )}
+            </div>
+            <ChevronDown
+              size={16}
+              style={{
+                transform: termExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 150ms ease',
+              }}
+            />
+          </button>
+
+          {termExpanded && (
+            <div style={{ padding: '0 18px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {termMismatches.length === 0 ? (
+                <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary, #64748b)' }}>
+                  Every occurrence of the {termGlossary.length} extracted defined term{termGlossary.length === 1 ? '' : 's'} matches its counterpart across EN and ID clauses. Manage locked terms in the Document Editor Glossary.
+                </p>
+              ) : (
+                termMismatches.map((m, idx) => (
+                  <div
+                    key={`${m.segment_id}-${m.source_term}-${idx}`}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(245, 158, 11, 0.28)',
+                      background: 'rgba(245, 158, 11, 0.05)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>{m.clause_label}</span>
+                      <span style={{ fontSize: '0.78rem', color: '#b45309', fontWeight: 500 }}>
+                        Found <strong>{m.matched_text || m.source_term}</strong> → expected <strong>{m.expected_term}</strong>
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.8rem', color: 'var(--text-secondary, #475569)' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.72rem', textTransform: 'uppercase', opacity: 0.75, marginBottom: '2px' }}>EN</div>
+                        <div>{m.en_snippet}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.72rem', textTransform: 'uppercase', opacity: 0.75, marginBottom: '2px' }}>ID</div>
+                        <div>{m.id_snippet}</div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <VerbatimLawDrawer
         isOpen={!!verbatimTarget}
         onClose={() => setVerbatimTarget(null)}
@@ -899,6 +1484,26 @@ export function SupportingRegulationAccordion({ reg }: { reg: SupportingRegulati
         <div className="source-title">
           <span className="source-tag">{reg.sektor}</span>
           {reg.jenis} {reg.nomor}
+          {typeof reg.confidence_pct === 'number' && (
+            <span
+              style={{
+                ...getConfidencePillStyle(reg.confidence_pct),
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                padding: '1px 6px',
+                borderRadius: '999px',
+                marginLeft: '6px',
+                whiteSpace: 'nowrap',
+              }}
+              title={
+                `AI Match Confidence: ${reg.confidence_pct}%` +
+                (typeof reg.similarity_pct === 'number' ? ` · Vector Similarity: ${reg.similarity_pct}%` : '') +
+                (typeof reg.rerank_score === 'number' ? ` · Reranker Score: ${reg.rerank_score}` : '')
+              }
+            >
+              {reg.confidence_pct}%
+            </span>
+          )}
         </div>
         <ChevronDown size={16} className="source-icon" />
       </button>

@@ -1,9 +1,18 @@
-import { useState, useRef } from 'react';
-import { FileText, Plus, Trash2, Upload, UploadCloud, X } from 'lucide-react';
+import { useEffect, useState, useRef } from 'react';
+import { Check, FileText, Loader2, Plus, Sparkles, Trash2, Upload, UploadCloud, X } from 'lucide-react';
+import api from '../services/api';
 import { useContractUpload } from '../hooks/useContractUpload';
 import type { PihakKita } from '../hooks/useContractUpload';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useStrings, fill, msg, type Msg } from '../i18n';
+
+interface RecommendedPlaybookCategory {
+  category: string;
+  count: number;
+  recommended: boolean;
+  always_applied: boolean;
+  reason: string;
+}
 
 interface ContractUploadModalProps {
   /** Close the modal (close button, overlay click, Escape) */
@@ -43,11 +52,63 @@ export default function ContractUploadModal({ onClose, notebookId }: ContractUpl
   const [peranKita, setPeranKita] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const [fileError, setFileError] = useState<Msg | null>(null);
+  const [recommendedCats, setRecommendedCats] = useState<RecommendedPlaybookCategory[]>([]);
+  const [selectedCats, setSelectedCats] = useState<string[]>([]);
+  const [playbookLoading, setPlaybookLoading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useDialogA11y(true, onClose, dialogRef);
+
+  const firstFile = files[0] || null;
+  useEffect(() => {
+    if (!firstFile) {
+      setRecommendedCats([]);
+      setSelectedCats([]);
+      setPlaybookLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setPlaybookLoading(true);
+    const fd = new FormData();
+    fd.append('file', firstFile);
+    if (notebookId) fd.append('workspace_id', notebookId);
+
+    api.post('/api/custom-rules/recommend-categories', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal: controller.signal,
+    })
+      .then((res) => {
+        const list: RecommendedPlaybookCategory[] = Array.isArray(res.data?.categories)
+          ? res.data.categories
+          : [];
+        setRecommendedCats(list);
+        setSelectedCats(
+          list.filter((c) => c.always_applied || c.recommended).map((c) => c.category)
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRecommendedCats([]);
+          setSelectedCats([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPlaybookLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [firstFile, notebookId]);
+
+  const togglePlaybookCat = (cat: RecommendedPlaybookCategory) => {
+    if (cat.always_applied) return;
+    setSelectedCats((prev) =>
+      prev.includes(cat.category)
+        ? prev.filter((c) => c !== cat.category)
+        : [...prev, cat.category]
+    );
+  };
 
   const acceptFiles = (candidates: FileList | File[]) => {
     const list = Array.from(candidates);
@@ -121,6 +182,7 @@ export default function ContractUploadModal({ onClose, notebookId }: ContractUpl
     startBatchUpload(files, useOCR, notebookId, {
       pihak: pihakKita,
       peran: peranKita || null,
+      playbookCategories: recommendedCats.length > 0 ? selectedCats : null,
     });
     onClose();
   };
@@ -261,6 +323,77 @@ export default function ContractUploadModal({ onClose, notebookId }: ContractUpl
           </div>
           <p className="upload-party-note">{t.cuPartyNote}</p>
         </fieldset>
+
+        {(playbookLoading || recommendedCats.length > 0) && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1px solid var(--border-color, rgba(148,163,184,0.28))',
+              background: 'var(--bg-element, rgba(37,99,235,0.03))',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 650 }}>
+                <Sparkles size={14} style={{ color: '#7c3aed' }} />
+                Playbook Rules to Apply
+              </span>
+              {playbookLoading && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', color: 'var(--text-secondary, #64748b)' }}>
+                  <Loader2 size={12} className="animate-spin" />
+                  Recommending relevant categories...
+                </span>
+              )}
+            </div>
+
+            {!playbookLoading && recommendedCats.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {recommendedCats.map((cat) => {
+                  const isSelected = cat.always_applied || selectedCats.includes(cat.category);
+                  return (
+                    <button
+                      key={cat.category}
+                      type="button"
+                      onClick={() => togglePlaybookCat(cat)}
+                      title={cat.reason}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        cursor: cat.always_applied ? 'default' : 'pointer',
+                        border: isSelected
+                          ? '1px solid rgba(124, 58, 237, 0.45)'
+                          : '1px solid var(--border-color, rgba(148,163,184,0.35))',
+                        background: isSelected
+                          ? 'rgba(124, 58, 237, 0.12)'
+                          : 'transparent',
+                        color: isSelected
+                          ? '#7c3aed'
+                          : 'var(--text-secondary, #64748b)',
+                      }}
+                    >
+                      {isSelected && <Check size={12} />}
+                      <span>{cat.category}</span>
+                      <span style={{ opacity: 0.72 }}>({cat.count})</span>
+                      {cat.always_applied ? (
+                        <span style={{ fontSize: '0.66rem', opacity: 0.8 }}>· Always</span>
+                      ) : cat.recommended ? (
+                        <Sparkles size={10} aria-label="AI recommended" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <label className="ocr-row">
           <input

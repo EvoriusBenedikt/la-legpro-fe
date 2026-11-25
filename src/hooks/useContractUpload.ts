@@ -17,6 +17,8 @@ export interface PartyChoice {
   /** One of the fixed role labels (Penyedia, Pelanggan, Pemberi Kerja,
       Penerima Kerja) or null when the user skips it. */
   peran?: string | null;
+  /** Selected Legal Playbook categories to enforce for this analysis. */
+  playbookCategories?: string[] | null;
 }
 
 export interface UploadJob {

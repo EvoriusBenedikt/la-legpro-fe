@@ -8,6 +8,7 @@ export interface EngineStep {
   body: string;
   kind: TourKind;
   placement?: TourPlacement;
+  actionHint?: string;
 }
 
 export interface EngineLabels {

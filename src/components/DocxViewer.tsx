@@ -709,24 +709,24 @@ export default function DocxViewer({
 
           <button
             type="button"
-            className={`docx-viewer-toolbar-btn ${zoomMode === 'fit' ? 'active' : ''}`}
+            className={`group docx-viewer-toolbar-btn ${zoomMode === 'fit' ? 'active' : ''}`}
             onClick={handleFitWidth}
             disabled={isLoading}
             title="Pas ke lebar layar (Fit Width)"
             aria-label="Fit to width"
           >
-            <Maximize2 size={13} />
+            <Maximize2 size={13} className="icon-scale-up" />
           </button>
 
           {data && (
             <button
               type="button"
-              className="docx-viewer-toolbar-btn"
+              className="group docx-viewer-toolbar-btn"
               onClick={handleDownload}
               title="Unduh file dokumen (.docx)"
               aria-label="Download original docx"
             >
-              <Download size={13} />
+              <Download size={13} className="icon-arrow-down" />
             </button>
           )}
         </div>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { fill, useStrings } from '../i18n';
-import { runTour, type EngineStep } from './engine';
+import { type EngineHandlers, type EngineLabels, type EngineStep } from './engine';
+import TutorialOverlay from './TutorialOverlay';
 import { getOnboarding, putOnboarding } from './onboardingApi';
 import { TourContext, type ShellControls } from './tourContext';
 import { TOURS, resolveTourSteps } from './tours';
@@ -35,6 +36,12 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
   const navigate = useNavigate();
 
   const [activeTourId, setActiveTourId] = useState<string | null>(null);
+  const [tourSession, setTourSession] = useState<{
+    key: number;
+    steps: EngineStep[];
+    labels: EngineLabels;
+    handlers: EngineHandlers;
+  } | null>(null);
 
   const onboardingRef = useRef<OnboardingState | null>(null);
   const activeTourIdRef = useRef<string | null>(null);
@@ -146,11 +153,13 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
             : curStrings[s.bodyKey],
           kind: s.kind,
           placement: s.placement,
+          actionHint: s.target === 'ph-first-workspace' ? curStrings.tourActionHintWorkspace : undefined,
         }));
 
-        const destroy = runTour(
-          engineSteps,
-          {
+        setTourSession({
+          key: Date.now(),
+          steps: engineSteps,
+          labels: {
             next: curStrings.tourNext,
             prev: curStrings.tourPrev,
             done: curStrings.tourDone,
@@ -158,7 +167,7 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
             closeAria: curStrings.tourCloseAria,
             actionHint: curStrings.tourActionHint,
           },
-          {
+          handlers: {
             onActionClick: () => {
               actionClickRef.current = true;
             },
@@ -167,6 +176,7 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
               activeTourIdRef.current = null;
               actionClickRef.current = false;
               setActiveTourId(null);
+              setTourSession(null);
               saveTourOutcome(id, 'completed');
               if (id === 'shell') {
                 drainQueuedPageTour();
@@ -177,6 +187,7 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
               activeTourIdRef.current = null;
               actionClickRef.current = false;
               setActiveTourId(null);
+              setTourSession(null);
               saveTourOutcome(id, 'skipped');
               if (id === 'shell') {
                 drainQueuedPageTour();
@@ -188,6 +199,7 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
               actionClickRef.current = false;
               queuedPageTourRef.current = null;
               setActiveTourId(null);
+              setTourSession(null);
               const current = onboardingRef.current ?? { disabled: false, tours: {} };
               persistState({
                 ...current,
@@ -195,9 +207,11 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
               });
             },
           },
-        );
+        });
 
-        destroyTourRef.current = destroy;
+        destroyTourRef.current = () => {
+          setTourSession(null);
+        };
       };
 
       const isMobile = window.matchMedia('(max-width: 767px)').matches;
@@ -385,6 +399,14 @@ export default function TourProvider({ mode, children }: TourProviderProps) {
       }}
     >
       {children}
+      {tourSession && (
+        <TutorialOverlay
+          key={tourSession.key}
+          steps={tourSession.steps}
+          labels={tourSession.labels}
+          handlers={tourSession.handlers}
+        />
+      )}
     </TourContext.Provider>
   );
 }

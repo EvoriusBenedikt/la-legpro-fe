@@ -5,8 +5,9 @@ import {
   Settings, X, ChevronRight, Palette, SunMoon, SlidersHorizontal,
   MessagesSquare, Sun, Moon, Monitor, Type, Languages,
   CalendarDays, Settings2, Database, Download, Upload, RotateCcw, History, BookOpen,
-  CircleHelp, Compass,
+  CircleHelp, Compass, ShieldCheck, Scale,
 } from 'lucide-react';
+import CustomRulesSettings from './CustomRulesSettings';
 import { botAvatarTypes, type BotAvatarType } from 'bot-avatars';
 import { FlagId, FlagUs } from './LangFlags';
 import {
@@ -17,6 +18,7 @@ import {
   type SettingsState, type ThemePref, type Locale,
   type DateFormat, type ReadingSpacing,
 } from '../settings';
+import { applyThemeWithTransition } from '../utils/themeTransition';
 import { countPrunableJobs } from '../uploadJobs';
 import { formatDateTimeWith } from '../format';
 import { useStrings, fill, type StringKey } from '../i18n';
@@ -174,7 +176,7 @@ function ThemeSection() {
             options={options}
             value={s.theme}
             name="settings-theme"
-            onChange={(v) => setSetting('theme', v as ThemePref)}
+            onChange={(v) => applyThemeWithTransition(v as ThemePref, document.activeElement as HTMLElement | null)}
             {...ids}
           />
         )}
@@ -896,6 +898,14 @@ interface CategoryDef {
 function buildCategories(t: Record<StringKey, string>): CategoryDef[] {
   return [
     {
+      id: 'playbook',
+      label: 'Legal Playbook',
+      icon: ShieldCheck,
+      sections: [
+        { id: 'custom-rules', label: 'Custom Rules', icon: Scale, Component: CustomRulesSettings },
+      ],
+    },
+    {
       id: 'appearance',
       label: t.catAppearance,
       icon: Palette,
@@ -1022,24 +1032,24 @@ export default function SettingsDialog({
       ) : variant === 'pengguna' ? (
         <button
           type="button"
-          className="ph-icon-btn"
+          className="group ph-icon-btn"
           onClick={() => setOpen(true)}
           aria-label={t.settings}
           title={t.settings}
           aria-haspopup="dialog"
           data-tour="nav-settings"
         >
-          <Settings size={17} aria-hidden="true" />
+          <Settings size={17} className="icon-gear-turn" aria-hidden="true" />
         </button>
       ) : (
         <button
-          className="sb-row sb-row--footer"
+          className="group sb-row sb-row--footer"
           onClick={() => setOpen(true)}
           data-tip={triggerLabel ?? t.settings}
           data-tour="nav-settings"
           aria-haspopup="dialog"
         >
-          <Settings size={20} className="sb-icon" />
+          <Settings size={20} className="sb-icon icon-gear-turn" />
           <span className="sb-label">{triggerLabel ?? t.settings}</span>
         </button>
       )}

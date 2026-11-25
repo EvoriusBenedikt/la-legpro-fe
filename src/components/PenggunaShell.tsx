@@ -6,7 +6,7 @@ import SettingsDialog from './SettingsDialog';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { useAuth } from '../hooks/useAuth';
 import { useStrings } from '../i18n';
-import { setSetting } from '../settings';
+import { applyThemeWithTransition } from '../utils/themeTransition';
 import useAppearance from '../useAppearance';
 import './PenggunaShell.css';
 
@@ -79,12 +79,15 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
   const { user } = useAuth();
   const t = useStrings();
   const appearance = useAppearance();
-  const initials = (user?.username?.trim() || '?')
-    .split(/\s+/).slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
+  const displayLabel = (user?.display_name?.trim() || user?.username?.trim() || '?');
+  const initials = user?.reviewer_initials?.trim()
+    || displayLabel
+      .split(/\s+/).slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('');
 
-  const toggleTheme = () => setSetting('theme', appearance.theme === 'dark' ? 'light' : 'dark');
+  const toggleTheme = (e: React.MouseEvent<HTMLButtonElement>) =>
+    applyThemeWithTransition(appearance.theme === 'dark' ? 'light' : 'dark', e.currentTarget);
 
   return (
     <div className="ph-shell">
@@ -135,16 +138,32 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
               )}
             </label>
           )}
-          <button type="button" className="ph-icon-btn" onClick={toggleTheme} aria-label={t.homeThemeToggle}>
-            {appearance.theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+          <button
+            type="button"
+            className="group ph-icon-btn"
+            onClick={toggleTheme}
+            aria-label={t.homeThemeToggle}
+            aria-pressed={appearance.theme === 'dark'}
+          >
+            <span
+              key={appearance.theme}
+              className={`theme-icon-pop ${appearance.theme === 'dark' ? 'icon-theme-sun' : 'icon-theme-moon'}`}
+              aria-hidden="true"
+            >
+              {appearance.theme === 'dark' ? <Sun size={17} /> : <Moon size={16} />}
+            </span>
           </button>
           <div className="ph-dock-slot"><NotificationDock /></div>
           {/* Settings: opens the floating SettingsDialog window instead of
               navigating away to /account (the avatar pill links /account). */}
           <SettingsDialog variant="pengguna" />
-          <Link className="ph-avatar" to="/account" aria-label={t.navAccount}>
-            <span className="ph-avatar-initials" aria-hidden="true">{initials}</span>
-            <span className="ph-avatar-name" title={user?.username}>{user?.username}</span>
+          <Link className="group ph-avatar" to="/account" aria-label={t.navAccount}>
+            {user?.avatar_data_url ? (
+              <img src={user.avatar_data_url} alt="" className="ph-avatar-img icon-avatar-pop" style={{ width: 24, height: 24, borderRadius: '999px', objectFit: 'cover' }} />
+            ) : (
+              <span className="ph-avatar-initials icon-avatar-pop" aria-hidden="true">{initials}</span>
+            )}
+            <span className="ph-avatar-name" title={displayLabel}>{displayLabel}</span>
           </Link>
         </div>
       </header>

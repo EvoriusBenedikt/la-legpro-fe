@@ -12,6 +12,8 @@ interface InternalRefUploadModalProps {
   reportId: string;
   /** Parent refetches the LEFT reference list on success. */
   onUploaded: () => void;
+  /** Optional files dropped directly onto the sidebar dropzone. */
+  initialFiles?: File[];
 }
 
 /* PDF, DOCX, and PPTX, matching the /api/upload-internal backend contract. */
@@ -28,10 +30,12 @@ function formatFileSize(bytes: number): string {
    ContractUploadModal (which runs the middle compliance pipeline), this POSTs
    PDFs directly to /api/upload-internal with report_id so they land in this
    workspace's reference base. */
-export default function InternalRefUploadModal({ onClose, reportId, onUploaded }: InternalRefUploadModalProps) {
+export default function InternalRefUploadModal({ onClose, reportId, onUploaded, initialFiles }: InternalRefUploadModalProps) {
   const { startReferenceUpload } = useContractUpload();
   const t = useStrings();
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(() =>
+    (initialFiles ?? []).filter((f) => ALLOWED_EXT.test(f.name) && f.size <= MAX_FILE_BYTES)
+  );
   const [dragOver, setDragOver] = useState(false);
   const [err, setErr] = useState<Msg | null>(null);
   const [checkingDups, setCheckingDups] = useState(false);

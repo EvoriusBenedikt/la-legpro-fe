@@ -11,6 +11,9 @@ export interface User {
   username: string;
   role?: string;
   email?: string;
+  display_name?: string | null;
+  avatar_data_url?: string | null;
+  reviewer_initials?: string | null;
 }
 
 export interface AuthContextType {

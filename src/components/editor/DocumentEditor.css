@@ -491,8 +491,17 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) var(--ed-rail-width, 320px);
   overflow: hidden;
+}
+
+.ed-workspace--resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.ed-workspace--resizing iframe {
+  pointer-events: none;
 }
 
 .ed-canvas-scroll {
@@ -1460,12 +1469,46 @@
 
 /* ── Right Collaboration & Review Rail ── */
 .ed-rail {
+  position: relative;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--border-color);
   background: var(--bg-card);
   min-height: 0;
   overflow: hidden;
+}
+
+.ed-rail-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 25;
+  touch-action: none;
+  background: transparent;
+}
+
+.ed-rail-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.ed-rail-resizer:hover::after,
+.ed-rail-resizer:focus-visible::after,
+.ed-rail-resizer--active::after {
+  background: var(--accent-color, #2563eb);
+}
+
+.ed-rail-resizer:focus-visible {
+  outline: none;
 }
 
 .ed-rail-tabs {
@@ -1878,7 +1921,7 @@
 }
 
 .ed-workspace--split {
-  grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.1fr) 310px;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1.1fr) var(--ed-rail-width, 310px);
 }
 
 .ed-split-pdf {
@@ -1897,12 +1940,22 @@
   background: #ffffff;
 }
 
+.ed-split-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
 /* ── Responsive ── */
 @media (max-width: 1080px) {
 
   .ed-workspace,
   .ed-workspace--split {
-    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-columns: minmax(0, 1fr) var(--ed-rail-width, 260px);
   }
 
   .ed-split-pdf {
@@ -1925,6 +1978,10 @@
   .ed-rail {
     border-left: none;
     border-top: 1px solid var(--border-color);
+  }
+
+  .ed-rail-resizer {
+    display: none;
   }
 }
 
@@ -4328,6 +4385,14 @@
   border: 1px solid var(--border-color, #cbd5e1);
   word-wrap: break-word;
   overflow-wrap: break-word;
+}
+
+/* Prevent negative hanging indents from poking outside table cell borders */
+.ed-paper td p[style*="text-indent:-"],
+.ed-paper td p[style*="text-indent: -"],
+.ed-paper th p[style*="text-indent:-"],
+.ed-paper th p[style*="text-indent: -"] {
+  text-indent: 0 !important;
 }
 
 .bilingual-contract-table .bilingual-clause-row td {

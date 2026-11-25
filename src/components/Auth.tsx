@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
-import { LogIn, UserPlus, Eye, EyeOff, Check, Circle, AlertTriangle, KeyRound, ShieldCheck } from 'lucide-react';
+import { LogIn, UserPlus, AlertTriangle, KeyRound, ShieldCheck, Plus, X, Loader2 } from 'lucide-react';
+import FloatingTextInput from './FloatingTextInput';
 import api, { isHttpError, isNetworkError } from '../services/api';
+import {
+  loadSavedSsoAccounts,
+  saveSsoAccount,
+  removeSavedSsoAccount,
+  type SavedSsoAccount,
+} from '../services/ssoAccounts';
+import { API_BASE } from '../config';
 import { Link } from 'react-router-dom';
 import { useStrings, useLocale, type StringKey } from '../i18n';
 import LoadingOrb from './LoadingOrb';
@@ -90,8 +98,7 @@ export default function Auth() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<StringKey | ''>('');
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [submitAttempt, setSubmitAttempt] = useState(0);
   // Caps Lock hint (critique P3): tracks the modifier while a case-sensitive
   // field has focus — username (critique P2 2026-10-06) or either password;
   // the handlers live below with the other field helpers.
@@ -109,6 +116,138 @@ export default function Auth() {
   const [errorNonce, setErrorNonce] = useState(0);
   const errorBannerRef = useRef<HTMLDivElement | null>(null);
   const { login } = useAuth();
+
+  // Dynamic SSO configuration loaded from GET /api/auth/config
+  const [ssoConfig, setSsoConfig] = useState<{
+    sso_enabled: boolean;
+    local_login_enabled: boolean;
+    sso_provider_name: string;
+    sso_dev_mock: boolean;
+    allowed_domains: string[];
+  }>({
+    sso_enabled: false,
+    local_login_enabled: true,
+    sso_provider_name: 'Microsoft SSO',
+    sso_dev_mock: false,
+    allowed_domains: ['lintasarta.co.id', 'gmail.com'],
+  });
+  const [mockOpen, setMockOpen] = useState(false);
+  const [mockEmail, setMockEmail] = useState('');
+  const [mockName, setMockName] = useState('');
+  const [mockGroup, setMockGroup] = useState('');
+  const [mockError, setMockError] = useState<string | null>(null);
+  const [mockLoading, setMockLoading] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedSsoAccount[]>(() => loadSavedSsoAccounts());
+  const [signingInEmail, setSigningInEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/api/auth/config')
+      .then((res) => {
+        if (!cancelled && res.data) {
+          setSsoConfig((prev) => ({ ...prev, ...res.data }));
+          if (res.data.local_login_enabled === false) {
+            setIsLogin(true);
+          }
+        }
+      })
+      .catch(() => { /* keep defaults */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleSsoClick = () => {
+    if (ssoConfig.sso_dev_mock) {
+      setMockError(null);
+      setMockOpen((v) => !v);
+      return;
+    }
+    const base = (API_BASE || '').replace(/\/+$/, '');
+    window.location.href = `${base}/api/auth/sso/login`;
+  };
+
+  const handleDevMockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mockEmail.trim() || mockLoading) return;
+    setMockLoading(true);
+    setMockError(null);
+    try {
+      const groups = mockGroup.trim() ? [mockGroup.trim()] : [];
+      const res = await api.post('/api/auth/sso/dev-mock', {
+        email: mockEmail.trim(),
+        display_name: mockName.trim() || undefined,
+        groups,
+      });
+      if (res.data?.access_token && res.data?.user) {
+        const u = res.data.user;
+        setSavedAccounts(
+          saveSsoAccount({
+            email: u.email || mockEmail.trim(),
+            display_name: u.display_name || u.username || mockEmail.trim(),
+            role: u.role,
+            provider: 'dev_mock',
+          })
+        );
+        login(res.data.access_token, u);
+      }
+    } catch (err) {
+      const detail = isHttpError(err) ? err.response.data?.detail : null;
+      setMockError(detail || 'Dev Mock SSO sign-in failed.');
+    } finally {
+      setMockLoading(false);
+    }
+  };
+
+  const handleSavedAccountClick = async (acct: SavedSsoAccount) => {
+    if (!ssoConfig.sso_dev_mock) {
+      const base = (API_BASE || '').replace(/\/+$/, '');
+      window.location.href = `${base}/api/auth/sso/login?login_hint=${encodeURIComponent(acct.email)}`;
+      return;
+    }
+    if (signingInEmail) return;
+    setSigningInEmail(acct.email);
+    setMockError(null);
+    try {
+      const res = await api.post('/api/auth/sso/dev-mock', {
+        email: acct.email,
+        display_name: acct.display_name,
+      });
+      if (res.data?.access_token && res.data?.user) {
+        const u = res.data.user;
+        setSavedAccounts(
+          saveSsoAccount({
+            email: u.email || acct.email,
+            display_name: u.display_name || u.username || acct.display_name,
+            role: u.role,
+            provider: 'dev_mock',
+          })
+        );
+        login(res.data.access_token, u);
+      }
+    } catch (err) {
+      const detail = isHttpError(err) ? err.response.data?.detail : null;
+      setMockError(detail || 'SSO sign-in failed.');
+    } finally {
+      setSigningInEmail(null);
+    }
+  };
+
+  const handleAddNewAccountClick = () => {
+    if (!ssoConfig.sso_dev_mock) {
+      const base = (API_BASE || '').replace(/\/+$/, '');
+      window.location.href = `${base}/api/auth/sso/login?prompt=select_account`;
+      return;
+    }
+    setMockError(null);
+    setMockEmail('');
+    setMockName('');
+    setMockGroup('');
+    setMockOpen((v) => !v);
+  };
+
+  const handleRemoveSavedAccount = (e: React.MouseEvent, emailToRemove: string) => {
+    e.stopPropagation();
+    setSavedAccounts(removeSavedSsoAccount(emailToRemove));
+  };
 
   // Live password requirements (the register checklist and the submit gate
   // share these definitions). A symbol is any non-alphanumeric, non-whitespace
@@ -143,6 +282,7 @@ export default function Auth() {
   const raiseError = (message: StringKey, fields?: AuthField[]) => {
     setError(message);
     setErrorNonce((n) => n + 1);
+    setSubmitAttempt((n) => n + 1);
     if (fields) markFields(fields);
     setShake('on');
     if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
@@ -171,7 +311,7 @@ export default function Auth() {
     if (!error) return;
     const behavior: ScrollBehavior = getSettings().reduceMotion ? 'auto' : 'smooth';
     const firstErrored = document.querySelector<HTMLElement>(
-      '.auth-single .float-field.field-error input'
+      '.auth-single .fti-field.is-invalid input, .auth-single .float-field.field-error input'
     );
     if (firstErrored) {
       firstErrored.scrollIntoView({ behavior, block: 'center' });
@@ -358,15 +498,17 @@ export default function Auth() {
         {/* Heading-area mode link (Wise grammar): the login/register flip
             moved up from the old bottom .auth-toggle row. Same handler as
             before — flip the mode, clear banner + field highlights. */}
-        <div className="auths-mode-row">
-          <button
-            type="button"
-            className="auths-mode-link"
-            onClick={() => { setIsLogin(!isLogin); setError(''); setFieldErrors({}); }}
-          >
-            {isLogin ? t.authRegisterHere : t.authLoginHere}
-          </button>
-        </div>
+        {ssoConfig.local_login_enabled && (
+          <div className="auths-mode-row">
+            <button
+              type="button"
+              className="auths-mode-link"
+              onClick={() => { setIsLogin(!isLogin); setError(''); setFieldErrors({}); }}
+            >
+              {isLogin ? t.authRegisterHere : t.authLoginHere}
+            </button>
+          </div>
+        )}
 
         <div className="auths-head">
           {/* The page heading is the h1 (2026-10-09 review follow-up): the
@@ -396,40 +538,33 @@ export default function Auth() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form" noValidate>
+        {ssoConfig.local_login_enabled && (
+          <form onSubmit={handleSubmit} className="auth-form" noValidate>
           <div className="input-group">
-            {/* Floating label: placeholder=" " (one space) enables the
-                :not(:placeholder-shown) float trigger and shows nothing
-                visible; the label follows the input in the DOM so the
-                sibling selectors in auth-single.css work — including the
-                :-webkit-autofill trigger for cold password-manager fills. */}
-            <div className={`float-field${fieldErrors.username ? ' field-error' : ''}`}>
-              {/* autoFocus saves the first tap; capitalize/correct/spell
-                  are off so mobile keyboards cannot mangle the
-                  case-sensitive username (critique P2 Jordan). */}
-              <input
-                id="auth-username"
-                type="text"
-                required
-                placeholder=" "
-                autoComplete="username"
-                autoFocus
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                aria-invalid={fieldErrors.username || undefined}
-                aria-describedby={fieldErrors.username ? 'auth-error-msg' : undefined}
-                value={username}
-                onChange={(e) => { setUsername(e.target.value); clearField('username'); }}
-                onKeyDown={handleCapsLockKey}
-                onKeyUp={handleCapsLockKey}
-                onBlur={clearCapsLock}
-              />
-              <label htmlFor="auth-username">{t.authUsername}</label>
-            </div>
-            {/* The hint covers the username too (critique P2 2026-10-06):
-                it is case-sensitive exactly like the password, and an
-                accidental Caps Lock here failed login just as silently. */}
+            <FloatingTextInput
+              id="auth-username"
+              type="text"
+              label={t.authUsername}
+              required
+              autoComplete="username"
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={username}
+              externalError={Boolean(fieldErrors.username)}
+              submitAttempt={submitAttempt}
+              validate={(val) => {
+                if (!val.trim()) return { valid: false, message: t.authErrUsernameRequired };
+                if (!isLogin && val.trim().length < 3) return { valid: false };
+                return { valid: true };
+              }}
+              aria-describedby={fieldErrors.username ? 'auth-error-msg' : undefined}
+              onChange={(e) => { setUsername(e.target.value); clearField('username'); }}
+              onKeyDown={handleCapsLockKey}
+              onKeyUp={handleCapsLockKey}
+              onBlur={clearCapsLock}
+            />
             {capsLockOn && (
               <p className="auth-caps-hint" role="status">
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -440,116 +575,96 @@ export default function Auth() {
 
           {!isLogin && (
             <div className="input-group">
-              <div className={`float-field${fieldErrors.email ? ' field-error' : ''}`}>
-                {/* The input below is deliberately "text" + inputMode, not
-                    "email": native email validation silently trims
-                    leading/trailing spaces and blocks inner ones with a
-                    generic browser bubble, which would bypass the custom
-                    whitespace/format errors raised in handleSubmit. */}
-                <input
-                  id="auth-email"
-                  type="text"
-                  inputMode="email"
-                  required
-                  placeholder=" "
-                  autoComplete="email"
-                  aria-invalid={fieldErrors.email || undefined}
-                  aria-describedby={fieldErrors.email ? 'auth-error-msg' : undefined}
-                  value={email}
-                  onChange={(e) => { setEmail(e.target.value.toLowerCase()); clearField('email'); }}
-                />
-                <label htmlFor="auth-email">{t.authEmail}</label>
-              </div>
+              <FloatingTextInput
+                id="auth-email"
+                type="text"
+                inputMode="email"
+                label={t.authEmail}
+                required
+                autoComplete="email"
+                value={email}
+                externalError={Boolean(fieldErrors.email)}
+                submitAttempt={submitAttempt}
+                validate={(val) => {
+                  if (!val.trim()) return { valid: false, message: t.authErrEmailRequired };
+                  if (/\s/.test(val)) return { valid: false, message: t.authErrEmailSpace };
+                  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) return { valid: false, message: t.authErrEmailFormat };
+                  return { valid: true };
+                }}
+                aria-describedby={fieldErrors.email ? 'auth-error-msg' : undefined}
+                onChange={(e) => { setEmail(e.target.value.toLowerCase()); clearField('email'); }}
+              />
             </div>
           )}
 
           <div className="input-group">
-            <div className={`float-field float-field--eye${fieldErrors.password ? ' field-error' : ''}`}>
-              <input
-                id="auth-password"
-                type={showPassword ? "text" : "password"}
-                required
-                placeholder=" "
-                autoComplete={isLogin ? "current-password" : "new-password"}
-                aria-invalid={fieldErrors.password || undefined}
-                aria-describedby={fieldErrors.password ? 'auth-error-msg' : undefined}
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); clearField('password'); }}
-                onKeyDown={handleCapsLockKey}
-                onKeyUp={handleCapsLockKey}
-                onBlur={clearCapsLock}
-              />
-              <label htmlFor="auth-password">{t.authPassword}</label>
-              <button
-                type="button"
-                className="auth-eye"
-                aria-label={showPassword ? t.authHidePassword : t.authShowPassword}
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
-            </div>
+            <FloatingTextInput
+              id="auth-password"
+              type="password"
+              label={t.authPassword}
+              required
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
+              value={password}
+              externalError={Boolean(fieldErrors.password)}
+              submitAttempt={submitAttempt}
+              showPasswordLabel={t.authShowPassword}
+              hidePasswordLabel={t.authHidePassword}
+              showStrengthBar={!isLogin}
+              passwordRules={
+                !isLogin
+                  ? [
+                      { label: t.authRuleLength, met: ruleLength },
+                      { label: t.authRuleUpper, met: ruleUpper },
+                      { label: t.authRuleNumber, met: ruleNumber },
+                      { label: t.authRuleSymbol, met: ruleSymbol },
+                    ]
+                  : undefined
+              }
+              validate={(val) => {
+                if (!val) return { valid: false, message: t.authErrPasswordRequired };
+                if (!isLogin && !(val.length >= 10 && /[A-Z]/.test(val) && /\d/.test(val) && /[^A-Za-z0-9\s]/.test(val))) {
+                  return { valid: false };
+                }
+                return { valid: true };
+              }}
+              aria-describedby={fieldErrors.password ? 'auth-error-msg' : undefined}
+              onChange={(e) => { setPassword(e.target.value); clearField('password'); }}
+              onKeyDown={handleCapsLockKey}
+              onKeyUp={handleCapsLockKey}
+              onBlur={clearCapsLock}
+            />
             {capsLockOn && (
               <p className="auth-caps-hint" role="status">
                 <AlertTriangle size={12} aria-hidden="true" />
                 {t.authCapsLockOn}
               </p>
             )}
-            {!isLogin && (
-              <ul className="auth-rules" aria-live="polite">
-                <li className={ruleLength ? 'auth-rule auth-rule--met' : 'auth-rule'}>
-                  {ruleLength ? <Check size={12} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}
-                  <span>{t.authRuleLength}</span>
-                </li>
-                <li className={ruleUpper ? 'auth-rule auth-rule--met' : 'auth-rule'}>
-                  {ruleUpper ? <Check size={12} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}
-                  <span>{t.authRuleUpper}</span>
-                </li>
-                <li className={ruleNumber ? 'auth-rule auth-rule--met' : 'auth-rule'}>
-                  {ruleNumber ? <Check size={12} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}
-                  <span>{t.authRuleNumber}</span>
-                </li>
-                <li className={ruleSymbol ? 'auth-rule auth-rule--met' : 'auth-rule'}>
-                  {ruleSymbol ? <Check size={12} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}
-                  <span>{t.authRuleSymbol}</span>
-                </li>
-              </ul>
-            )}
           </div>
 
           {!isLogin && (
             <div className="input-group">
-              <div className={`float-field float-field--eye${fieldErrors.confirmPassword ? ' field-error' : ''}`}>
-                <input
-                  id="auth-confirm"
-                  type={showConfirmPassword ? "text" : "password"}
-                  required
-                  placeholder=" "
-                  autoComplete="new-password"
-                  aria-invalid={fieldErrors.confirmPassword || undefined}
-                  aria-describedby={fieldErrors.confirmPassword ? 'auth-error-msg' : undefined}
-                  value={confirmPassword}
-                  onChange={(e) => { setConfirmPassword(e.target.value); clearField('confirmPassword'); }}
-                  onKeyDown={handleCapsLockKey}
-                  onKeyUp={handleCapsLockKey}
-                  onBlur={clearCapsLock}
-                />
-                <label htmlFor="auth-confirm">{t.authConfirm}</label>
-                <button
-                  type="button"
-                  className="auth-eye"
-                  aria-label={showConfirmPassword ? t.authHidePassword : t.authShowPassword}
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                >
-                  {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-              {capsLockOn && (
-                <p className="auth-caps-hint" role="status">
-                  <AlertTriangle size={12} aria-hidden="true" />
-                  {t.authCapsLockOn}
-                </p>
-              )}
+              <FloatingTextInput
+                id="auth-confirm"
+                type="password"
+                label={t.authConfirm}
+                required
+                autoComplete="new-password"
+                value={confirmPassword}
+                externalError={Boolean(fieldErrors.confirmPassword)}
+                submitAttempt={submitAttempt}
+                showPasswordLabel={t.authShowPassword}
+                hidePasswordLabel={t.authHidePassword}
+                validate={(val) => {
+                  if (!val) return { valid: false, message: t.authErrConfirmRequired };
+                  if (val !== password) return { valid: false, message: t.authErrMismatch };
+                  return { valid: true };
+                }}
+                aria-describedby={fieldErrors.confirmPassword ? 'auth-error-msg' : undefined}
+                onChange={(e) => { setConfirmPassword(e.target.value); clearField('confirmPassword'); }}
+                onKeyDown={handleCapsLockKey}
+                onKeyUp={handleCapsLockKey}
+                onBlur={clearCapsLock}
+              />
             </div>
           )}
 
@@ -581,6 +696,7 @@ export default function Auth() {
             {loading ? t.authProcessing : ''}
           </span>
         </form>
+        )}
 
         {/* Passkey rollout stub (2026-10-09 plan decision 2), QUIETED
             (critique polish 2026-10-13): the disabled button was an
@@ -592,13 +708,293 @@ export default function Auth() {
             flow lands; t.authPasskey is parked unused until then. */}
         {isLogin && (
           <div className="auths-passkey">
-            <div className="auths-divider" role="separator">
-              <span>{t.authOrLoginWith}</span>
-            </div>
-            <p className="auths-passkey-hint">
-              <KeyRound size={12} aria-hidden="true" />
-              {t.authPasskeySoon}
-            </p>
+            {ssoConfig.local_login_enabled && (
+              <div className="auths-divider" role="separator">
+                <span>{t.authOrLoginWith}</span>
+              </div>
+            )}
+            {ssoConfig.sso_enabled ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
+                {savedAccounts.length > 0 ? (
+                  <div
+                    style={{
+                      border: '1px solid var(--border-color, rgba(148,163,184,0.35))',
+                      borderRadius: '12px',
+                      background: 'var(--bg-card, #ffffff)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        fontSize: '0.73rem',
+                        fontWeight: 650,
+                        color: 'var(--text-secondary, #64748b)',
+                        borderBottom: '1px solid var(--border-color, rgba(148,163,184,0.22))',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <ShieldCheck size={14} style={{ color: '#2563eb' }} />
+                      <span>
+                        {ssoConfig.sso_provider_name}
+                        {ssoConfig.sso_dev_mock ? ' (Dev Mock)' : ''}
+                      </span>
+                    </div>
+
+                    {savedAccounts.map((acct, idx) => {
+                      const initial = (acct.display_name || acct.email || '?').charAt(0).toUpperCase();
+                      const isBusy = signingInEmail === acct.email;
+                      return (
+                        <div
+                          key={acct.email}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => void handleSavedAccountClick(acct)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              void handleSavedAccountClick(acct);
+                            }
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            cursor: isBusy ? 'wait' : 'pointer',
+                            borderBottom: '1px solid var(--border-color, rgba(148,163,184,0.18))',
+                            textAlign: 'left',
+                            transition: 'background-color 120ms ease',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '999px',
+                              background: 'rgba(37, 99, 235, 0.12)',
+                              color: '#2563eb',
+                              fontWeight: 700,
+                              fontSize: '0.84rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isBusy ? <Loader2 size={15} className="animate-spin" /> : initial}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span
+                                style={{
+                                  fontWeight: 650,
+                                  fontSize: '0.84rem',
+                                  color: 'var(--text-primary, #0f172a)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {acct.display_name}
+                              </span>
+                              {idx === 0 && (
+                                <span
+                                  style={{
+                                    fontSize: '0.66rem',
+                                    fontWeight: 600,
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                    background: 'rgba(37, 99, 235, 0.1)',
+                                    color: '#2563eb',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  Last used
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--text-secondary, #64748b)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {acct.email}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => handleRemoveSavedAccount(e, acct.email)}
+                            title="Forget account from this device"
+                            aria-label={`Remove ${acct.email}`}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              padding: '4px',
+                              cursor: 'pointer',
+                              color: 'var(--text-secondary, #94a3b8)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={handleAddNewAccountClick}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        padding: '9px 12px',
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#2563eb',
+                        fontWeight: 600,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Plus size={14} />
+                      <span>Add new account</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSsoClick}
+                    style={{
+                      width: '100%',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--border-color, rgba(148,163,184,0.35))',
+                      background: 'var(--bg-card, #ffffff)',
+                      color: 'var(--text-primary, #0f172a)',
+                      fontWeight: 650,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ShieldCheck size={17} style={{ color: '#2563eb' }} />
+                    <span>
+                      Sign in with {ssoConfig.sso_provider_name}
+                      {ssoConfig.sso_dev_mock ? ' (Dev Mock)' : ''}
+                    </span>
+                  </button>
+                )}
+
+                {mockError && !mockOpen && (
+                  <div style={{ fontSize: '0.76rem', color: '#dc2626', fontWeight: 500, textAlign: 'left' }}>
+                    {mockError}
+                  </div>
+                )}
+
+                {ssoConfig.sso_dev_mock && mockOpen && (
+                  <form
+                    onSubmit={(e) => void handleDevMockSubmit(e)}
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      border: '1px dashed rgba(37, 99, 235, 0.45)',
+                      background: 'rgba(37, 99, 235, 0.04)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.75rem', fontWeight: 650, color: '#2563eb' }}>
+                      Dev Mock SSO ({ssoConfig.allowed_domains.map((d) => `@${d}`).join(', ')})
+                    </div>
+                    <input
+                      type="email"
+                      required
+                      placeholder="user@lintasarta.co.id"
+                      value={mockEmail}
+                      onChange={(e) => setMockEmail(e.target.value)}
+                      style={{
+                        padding: '7px 10px',
+                        borderRadius: '7px',
+                        border: '1px solid var(--border-color, #cbd5e1)',
+                        background: 'var(--bg-card, #fff)',
+                        color: 'inherit',
+                        fontSize: '0.82rem',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Display name (optional)"
+                      value={mockName}
+                      onChange={(e) => setMockName(e.target.value)}
+                      style={{
+                        padding: '7px 10px',
+                        borderRadius: '7px',
+                        border: '1px solid var(--border-color, #cbd5e1)',
+                        background: 'var(--bg-card, #fff)',
+                        color: 'inherit',
+                        fontSize: '0.82rem',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="IdP group claim (optional, e.g. Legal-Admins)"
+                      value={mockGroup}
+                      onChange={(e) => setMockGroup(e.target.value)}
+                      style={{
+                        padding: '7px 10px',
+                        borderRadius: '7px',
+                        border: '1px solid var(--border-color, #cbd5e1)',
+                        background: 'var(--bg-card, #fff)',
+                        color: 'inherit',
+                        fontSize: '0.82rem',
+                      }}
+                    />
+                    {mockError && (
+                      <div style={{ fontSize: '0.76rem', color: '#dc2626', fontWeight: 500 }}>
+                        {mockError}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={mockLoading || !mockEmail.trim()}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        background: '#2563eb',
+                        color: '#fff',
+                        fontWeight: 600,
+                        fontSize: '0.82rem',
+                        cursor: mockLoading ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {mockLoading ? 'Signing in...' : 'Continue with Mock SSO'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <p className="auths-passkey-hint">
+                <KeyRound size={12} aria-hidden="true" />
+                {t.authPasskeySoon}
+              </p>
+            )}
           </div>
         )}
 

@@ -39,7 +39,9 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activeWorkersRef = useRef(0);
   const activeAnalyzeCountRef = useRef(0);
   const MAX_WORKERS = 4;
-  const MAX_CONCURRENT_ANALYZE = 2;
+  // Serialize heavy LLM analysis stage (1 at a time) so multi-file batch uploads
+  // never overwhelm the upstream LLM provider with concurrent socket resets.
+  const MAX_CONCURRENT_ANALYZE = 1;
 
   const refQueueRef = useRef<Array<{ id: string; filename: string; file: File; reportId: string; onSuccess?: () => void; replace?: boolean }>>([]);
   const refActiveRef = useRef(0);
@@ -148,6 +150,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const reason: Msg = err instanceof LocalizedError ? err.msg : { key: 'errSystem' };
+    notify('error', reason);
     const errJob: UploadJob = { id, filename, status: 'error', error: reason, reportId: savedReportId };
     setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...errJob } : j)));
     updateJob(id, 'failed');
@@ -251,9 +254,15 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const formData = new FormData();
         formData.append('file', file);
         formData.append('use_ocr', useOCR.toString());
-        if (notebookId) formData.append('report_id', notebookId);
+        if (notebookId) {
+          formData.append('report_id', notebookId);
+          formData.append('workspace_id', notebookId);
+        }
         formData.append('pihak_kita', party?.pihak ?? 'pertama');
         if (party?.peran) formData.append('peran_kita', party.peran);
+        if (Array.isArray(party?.playbookCategories) && party.playbookCategories.length > 0) {
+          formData.append('playbook_categories', JSON.stringify(party.playbookCategories));
+        }
 
         const startRes = await api.post('/api/check-compliance/start', formData, {
           signal: controller.signal,
@@ -457,6 +466,15 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ...(Array.isArray(data.segments) ? { segments: data.segments } : {}),
             ...(Array.isArray(data.translation_discrepancies)
               ? { translation_discrepancies: data.translation_discrepancies }
+              : {}),
+            ...(Array.isArray(data.bilingual_glossary)
+              ? { bilingual_glossary: data.bilingual_glossary }
+              : {}),
+            ...(Array.isArray(data.terminology_mismatches)
+              ? { terminology_mismatches: data.terminology_mismatches }
+              : {}),
+            ...(Array.isArray(data.playbook_results)
+              ? { playbook_results: data.playbook_results }
               : {}),
           },
         }, { signal: controller.signal }).catch((e) => {
