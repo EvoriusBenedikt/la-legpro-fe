@@ -8,6 +8,7 @@ import {
 import { useJobStatus, type JobEntry, type JobType } from '../context/JobStatusContext';
 import { useContractUpload } from '../hooks/useContractUpload';
 import { useSlidingIndicator } from '../hooks/useSlidingIndicator';
+import { usePanelMorph } from '../hooks/usePanelMorph';
 import type { InboxNotification } from '../hooks/useInboxNotifications';
 import type { ToastKind } from './notifications/types';
 import { useStrings, fill, formatAgo, type Dict } from '../i18n';
@@ -73,6 +74,14 @@ export default function NotificationDock() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelPos, setPanelPos] = useState<{ top?: number; bottom?: number; left: number }>({ bottom: 0, left: 0 });
 
+  const morph = usePanelMorph({
+    open,
+    onClose: () => setOpen(false),
+    triggerRef: btnRef,
+    panelRef,
+    borderRadius: '14px',
+  });
+
   useEffect(() => {
     registerNotificationAnchor?.(btnRef.current);
     return () => registerNotificationAnchor?.(null);
@@ -81,7 +90,7 @@ export default function NotificationDock() {
   const reposition = () => {
     if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    const panelWidth = 400;
+    const panelWidth = Math.min(400, window.innerWidth - 24);
     let left: number;
     if (r.left > window.innerWidth / 2) {
       left = Math.max(12, Math.min(r.right - panelWidth, window.innerWidth - panelWidth - 12));
@@ -109,12 +118,12 @@ export default function NotificationDock() {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') morph.close(); };
     const onClick = (e: MouseEvent) => {
       if (
         panelRef.current && !panelRef.current.contains(e.target as Node) &&
         btnRef.current && !btnRef.current.contains(e.target as Node)
-      ) setOpen(false);
+      ) morph.close();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onClick);
@@ -122,7 +131,7 @@ export default function NotificationDock() {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onClick);
     };
-  }, [open]);
+  }, [open, morph]);
 
   useEffect(() => {
     if (!open) return;
@@ -178,10 +187,10 @@ export default function NotificationDock() {
       return;
     }
     if (item.target_type === 'workspace' && item.target_id) {
-      setOpen(false);
+      morph.close();
       navigate(`/contracts/${item.target_id}`);
     } else if (item.target_type === 'document') {
-      setOpen(false);
+      morph.close();
       navigate('/repository');
     }
   };
@@ -234,7 +243,7 @@ export default function NotificationDock() {
           <button
             type="button"
             className="notif-close-btn"
-            onClick={() => setOpen(false)}
+            onClick={() => morph.close()}
             aria-label={t.notifClose}
           >
             <X size={14} />
@@ -549,7 +558,7 @@ export default function NotificationDock() {
         ref={btnRef}
         type="button"
         className={`group sb-row notif-trigger notif-trigger-press${open ? ' sb-active' : ''}`}
-        onClick={open ? () => setOpen(false) : handleOpen}
+        onClick={open ? () => morph.close() : handleOpen}
         aria-label={t.notifications}
         aria-expanded={open}
         aria-haspopup="dialog"

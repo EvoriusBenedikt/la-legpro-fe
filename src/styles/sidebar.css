@@ -524,12 +524,14 @@
 .notif-tab-viewport {
   flex: 1;
   min-height: 0;
+  width: 100%;
   overflow: hidden;
-  display: flex;
+  display: block;
 }
 
 .notif-tab-track {
   display: flex;
+  align-items: stretch;
   width: 300%;
   min-height: 0;
   transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -538,9 +540,11 @@
 
 .notif-tab-pane {
   width: calc(100% / 3);
-  flex-shrink: 0;
+  min-width: calc(100% / 3);
+  flex: 0 0 calc(100% / 3);
   overflow-y: auto;
   max-height: 360px;
+  box-sizing: border-box;
 }
 
 :root[data-reduce-motion="true"] .notif-tab-slider,
@@ -1004,11 +1008,45 @@
   opacity: 1;
 }
 
-/* Mobile: keep the panel on screen */
+/* Tablet & Mobile: keep the panel on screen and touch-friendly */
+@media (max-width: 1024px) {
+  .notif-panel {
+    max-width: calc(100vw - 24px);
+    max-height: min(480px, calc(100dvh - 96px));
+  }
+}
+
 @media (max-width: 767px) {
   .notif-panel {
-    width: calc(100vw - 32px);
-    left: 16px !important;
-    right: 16px;
+    width: calc(100vw - 24px);
+    left: 12px !important;
+    right: 12px;
+    max-height: min(480px, calc(100dvh - 88px));
+  }
+
+  .notif-tab-pane {
+    max-height: min(360px, calc(100dvh - 196px));
+  }
+
+  .notif-tab {
+    min-height: 36px;
+    padding: 6px;
+  }
+
+  .notif-clear-btn,
+  .notif-close-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .notif-dismiss {
+    width: 34px;
+    height: 34px;
+    opacity: 0.75;
+  }
+
+  .notif-action-btn {
+    min-height: 36px;
+    padding: 6px 12px;
   }
 }

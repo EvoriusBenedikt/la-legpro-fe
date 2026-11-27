@@ -9387,6 +9387,10 @@ button.status-chip.tax-chip:focus-visible {
   top: 0;
   left: 0;
   z-index: 750;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 96px);
+  display: flex;
+  flex-direction: column;
   background: var(--bg-card);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border-color);

@@ -1965,6 +1965,16 @@
 
 @media (max-width: 780px) {
 
+  .ed-topbar {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .ed-ribbon {
+    padding: 6px 10px;
+  }
+
   .ed-workspace,
   .ed-workspace--split {
     grid-template-columns: 1fr;

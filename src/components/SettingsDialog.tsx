@@ -24,6 +24,7 @@ import { formatDateTimeWith } from '../format';
 import { useStrings, fill, type StringKey } from '../i18n';
 import { useAuth } from '../hooks/useAuth';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { usePanelMorph } from '../hooks/usePanelMorph';
 import { useOptionalTour } from '../tour/tourContext';
 import { hasTour, pageTourIdFor } from '../tour/tours';
 import BotIdentity from './BotIdentity';
@@ -694,12 +695,12 @@ function JobsDataSection() {
     setFeedback(
       pruned > 0
         ? {
-            kind: 'status',
-            text:
-              pruned === 1
-                ? fill(t.jobsRetPrunedOne, { n: pruned })
-                : fill(t.jobsRetPrunedMany, { n: pruned }),
-          }
+          kind: 'status',
+          text:
+            pruned === 1
+              ? fill(t.jobsRetPrunedOne, { n: pruned })
+              : fill(t.jobsRetPrunedMany, { n: pruned }),
+        }
         : null,
     );
   };
@@ -978,12 +979,23 @@ export default function SettingsDialog({
   const [open, setOpen] = useState(false);
   const [catId, setCatId] = useState('appearance');
   const [sectionId, setSectionId] = useState('theme');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const t = useStrings();
   const CATEGORIES = buildCategories(t);
 
-  useDialogA11y(open, () => setOpen(false), panelRef);
+  const morph = usePanelMorph({
+    open,
+    onClose: () => setOpen(false),
+    triggerRef,
+    panelRef,
+    overlayRef,
+    borderRadius: '18px',
+  });
+
+  useDialogA11y(open, morph.close, panelRef);
 
   // Prevent background page scrolling while the floating settings window is open.
   useEffect(() => {
@@ -1020,6 +1032,7 @@ export default function SettingsDialog({
     <>
       {variant === 'topbar' ? (
         <button
+          ref={triggerRef}
           className="icon-btn-top"
           onClick={() => setOpen(true)}
           aria-label={t.settings}
@@ -1031,6 +1044,7 @@ export default function SettingsDialog({
         </button>
       ) : variant === 'pengguna' ? (
         <button
+          ref={triggerRef}
           type="button"
           className="group ph-icon-btn"
           onClick={() => setOpen(true)}
@@ -1043,6 +1057,7 @@ export default function SettingsDialog({
         </button>
       ) : (
         <button
+          ref={triggerRef}
           className="group sb-row sb-row--footer"
           onClick={() => setOpen(true)}
           data-tip={triggerLabel ?? t.settings}
@@ -1057,9 +1072,10 @@ export default function SettingsDialog({
       {open &&
         createPortal(
           <div
+            ref={overlayRef}
             className="settings-overlay"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
+              if (e.target === e.currentTarget) morph.close();
             }}
           >
             <div

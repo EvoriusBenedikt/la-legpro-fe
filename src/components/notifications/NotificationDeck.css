@@ -609,3 +609,38 @@
     animation: notifReducedIn 140ms ease both;
   }
 }
+
+/* ── Tablet & Mobile Responsive ── */
+@media (max-width: 1024px) {
+  .notif-deck-region {
+    right: 16px;
+    top: 68px;
+  }
+}
+
+@media (max-width: 767px) {
+  .notif-deck-region {
+    left: 12px;
+    right: 12px;
+    top: calc(60px + env(safe-area-inset-top));
+    width: auto;
+    max-width: none;
+  }
+
+  .notif-deck-list--expanded {
+    max-height: min(
+      calc(var(--card-h) * var(--scroll-limit) + var(--gap) * (var(--scroll-limit) - 1)),
+      46vh
+    );
+  }
+
+  .notif-toast-dismiss {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  .notif-deck-header-btn {
+    min-height: 36px;
+    padding: 5px 10px;
+  }
+}
