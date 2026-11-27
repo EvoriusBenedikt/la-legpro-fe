@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { Msg } from '../i18n';
+import type { ToastItem, ToastKind } from '../components/notifications/types';
+import type { InboxNotification } from './useInboxNotifications';
 
 /* Context object, types and consumer hook split out of
    context/ContractUploadContext.tsx (2026-10-06):
@@ -58,9 +60,23 @@ export interface ContractUploadContextType {
   retryJob: (id: string) => void;
   /** Drop finished records (done/error/interrupted) from the panel + storage */
   clearJobs: () => void;
-  /** Push a message onto the shared toast stack; ttl defaults per kind
-      (errors stay longer). Lets pages reuse the one notification system. */
-  notify: (kind: 'info' | 'success' | 'error', message: Msg | string, ttl?: number) => void;
+  /** Push a message onto the shared toast deck; ttl defaults per kind
+      (errors stay longer). Optional anchorEl overrides the default
+      NotificationTrigger anchor for button-morph transitions. */
+  notify: (kind: ToastKind, message: Msg | string, ttl?: number, anchorEl?: HTMLElement | null, description?: string) => void;
+  /** Recent toast history for the NotificationDock Toasts tab */
+  recentToasts?: ToastItem[];
+  clearRecentToasts?: () => void;
+  /** Persisted server inbox notifications (invites, access requests, grants) */
+  inboxNotifications?: InboxNotification[];
+  inboxUnreadCount?: number;
+  markInboxRead?: (notificationId?: string) => Promise<void>;
+  deleteInboxItem?: (notificationId: string) => Promise<void>;
+  clearInbox?: () => Promise<void>;
+  approveAccessRequest?: (requestId: string, role?: 'editor' | 'viewer') => Promise<void>;
+  denyAccessRequest?: (requestId: string) => Promise<void>;
+  /** Register the live NotificationTrigger anchor element for button-morphs */
+  registerNotificationAnchor?: (el: HTMLElement | null) => void;
   /** Listen for finished jobs (done or error); returns an unsubscribe function */
   subscribe: (listener: (job: UploadJob) => void) => () => void;
 }

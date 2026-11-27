@@ -400,6 +400,16 @@
   border-color: var(--accent-hover);
 }
 
+.ph-button--success,
+.ph-button--success:hover,
+.ph-dock-pill--success,
+.ph-dock-pill--success:hover {
+  background: #059669;
+  border-color: #059669;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.3);
+}
+
 .ph-button--ghost {
   background: var(--bg-element);
   color: var(--text-primary);

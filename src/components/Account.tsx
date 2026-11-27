@@ -119,17 +119,17 @@ function parseUserAgentLabel(ua: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-function formatActivityLabel(action: string): string {
+function formatActivityLabel(action: string, t: ReturnType<typeof useStrings>): string {
   switch (action) {
     case 'LOGIN':
     case 'SSO_LOGIN':
-      return 'Signed in to workspace';
+      return t.acctActLogin;
     case 'PROFILE_UPDATE':
-      return 'Updated profile details';
+      return t.acctActProfileUpdate;
     case 'PASSWORD_CHANGE':
-      return 'Changed account password';
+      return t.acctActPasswordChange;
     case 'LOGOUT_ALL_DEVICES':
-      return 'Revoked all active sessions';
+      return t.acctActLogoutAll;
     default:
       return action.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
   }
@@ -1493,7 +1493,7 @@ export default function Account() {
                         {activities.map((act) => (
                           <div key={act.id} className="acct-activity-row">
                             <div className="acct-activity-main">
-                              <strong>{formatActivityLabel(act.action_type)}</strong>
+                              <strong>{formatActivityLabel(act.action_type, t)}</strong>
                               <span>{act.details || act.resource_id || 'Workspace event'}</span>
                             </div>
                             <span className="acct-activity-time">
@@ -1538,7 +1538,7 @@ export default function Account() {
           { label: t.acctTitle },
         ]}
       >
-        {content}
+        <main>{content}</main>
       </PenggunaShell>
     );
   }

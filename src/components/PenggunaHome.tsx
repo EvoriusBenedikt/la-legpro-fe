@@ -3,17 +3,18 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, Bell, BellOff, Calendar, FileText, Files, FolderOpen, Grid2X2,
-  Inbox, List, MoreVertical, Pencil, Plus, RefreshCw, Sparkles, Trash2,
+  Inbox, List, MoreVertical, Pencil, RefreshCw, Sparkles, Trash2,
 } from 'lucide-react';
 import PenggunaShell from './PenggunaShell';
 import LoadingOrb from './LoadingOrb';
+import { PenRedrawPlusCheck } from './PenRedrawPlusCheck';
 import { WorkspaceIcon } from './WorkspaceIcon';
 import { RenameDialog, CreateWorkspaceModal } from './DocActionModals';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useAuth } from '../hooks/useAuth';
 import { useContractUpload } from '../hooks/useContractUpload';
 import { useDocumentNotifications } from '../hooks/useDocumentNotifications';
-import { useStrings, fill, msg, LocalizedError, type Msg } from '../i18n';
+import { useStrings, fill, msg, LocalizedError, PENGGUNA_HERO_POOLS, type Msg } from '../i18n';
 import { useDateFormatters } from '../format';
 import api from '../services/api';
 import { getRecentWorkspaceIds, recordWorkspaceAccess } from '../services/recentWorkspaces';
@@ -35,52 +36,10 @@ import './PenggunaHome.css';
    All tokens are production (tokens.css), so both themes hold with no
    per-theme overrides. */
 
-const HERO_PAIRS = [
-  {
-    title1: 'Tinjau perjanjian dengan',
-    titleEm: 'kejelasan penuh.',
-    body: 'Ruang kerja terpadu untuk kontrak, klausul, analisis kepatuhan, dan keterkaitan regulasi Anda.',
-  },
-  {
-    title1: 'Telusuri regulasi dengan',
-    titleEm: 'presisi seketika.',
-    body: 'Cari rujukan pasal lintas ribuan halaman peraturan OJK, undang-undang, dan kebijakan internal dalam hitungan detik.',
-  },
-  {
-    title1: 'Verifikasi kepatuhan tanpa',
-    titleEm: 'ruang keraguan.',
-    body: 'Uji setiap klausul terhadap regulasi aktif dan standar internal dengan ketertelusuran pasal yang dapat diaudit.',
-  },
-  {
-    title1: 'Landaskan setiap kontrak pada',
-    titleEm: 'hukum terverifikasi.',
-    body: 'Jangkarkan peninjauan kontrak Anda pada naskah regulasi resmi, pedoman otoritas, dan preseden yang berlaku.',
-  },
-  {
-    title1: 'Tata seluruh regulasi secara',
-    titleEm: 'terstruktur dan rapi.',
-    body: 'Kelola kerangka hukum, taksonomi dokumen, dan kebijakan internal dalam satu arsip kepatuhan terpusat.',
-  },
-  {
-    title1: 'Ubah pasal kompleks menjadi',
-    titleEm: 'jawaban terukur.',
-    body: 'Rangkum regulasi padat dan dokumen referensi menjadi opini hukum siap rujuk dengan sitasi pasal.',
-  },
-  {
-    title1: 'Kelola kebijakan hukum dengan',
-    titleEm: 'keyakinan penuh.',
-    body: 'Pastikan peraturan yang berlaku, pedoman internal, dan daftar uji audit selalu selaras dan mudah diakses.',
-  },
-  {
-    title1: 'Hubungkan aturan hukum ke',
-    titleEm: 'setiap peninjauan.',
-    body: 'Tautkan perjanjian aktif Anda secara langsung ke peraturan, klausul, dan tolok ukur kepatuhan yang mengaturnya.',
-  },
-] as const;
-
 const HERO_SESSION_KEY = 'la_hero_pair_v1';
 
 function pickSessionHeroIndex(token: string | null): number {
+  const poolLen = PENGGUNA_HERO_POOLS.id.length;
   const sessionId = token ? token.slice(-16) : 'anon';
   try {
     const raw = sessionStorage.getItem(HERO_SESSION_KEY);
@@ -90,16 +49,16 @@ function pickSessionHeroIndex(token: string | null): number {
         parsed.sessionId === sessionId &&
         typeof parsed.idx === 'number' &&
         parsed.idx >= 0 &&
-        parsed.idx < HERO_PAIRS.length
+        parsed.idx < poolLen
       ) {
         return parsed.idx;
       }
     }
-    const idx = Math.floor(Math.random() * HERO_PAIRS.length);
+    const idx = Math.floor(Math.random() * poolLen);
     sessionStorage.setItem(HERO_SESSION_KEY, JSON.stringify({ sessionId, idx }));
     return idx;
   } catch {
-    return Math.floor(Math.random() * HERO_PAIRS.length);
+    return Math.floor(Math.random() * poolLen);
   }
 }
 
@@ -244,13 +203,47 @@ export default function PenggunaHome() {
   const [modifiedSort, setModifiedSort] = useState<'desc' | 'asc'>('desc');
   /* FEAT (2026-10-27 & 2026-11-06): opening a form modal to enter
      workspace name and optional description/notes. On submit, POST
-     /compliance-history/notebooks creates the workspace and navigates
-     straight into it. */
+     /compliance-history/notebooks creates the workspace, refreshes the
+     list, and shows the pen-redraw success state on the CTA button. */
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [workspaceCreated, setWorkspaceCreated] = useState(false);
+  const createResetTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (createResetTimerRef.current !== null) {
+        window.clearTimeout(createResetTimerRef.current);
+      }
+    };
+  }, []);
+  /* Clear programmatic focus restored by useDialogA11y when the create modal
+     closes after submission so :focus-visible does not paint a lingering blue
+     outline around the green "Workspace created" / "New workspace" button. */
+  useEffect(() => {
+    if (!workspaceCreated || createModalOpen) return;
+    const raf = window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        active.closest('.ph-hero-cta, .ph-dock-pill, [data-tour="ph-empty-new-workspace"]')
+      ) {
+        active.blur();
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [workspaceCreated, createModalOpen]);
   const handleCreateWorkspace = async (name: string, description: string, icon?: string) => {
     try {
-      const res = await api.post('/api/compliance-history/notebooks', { name, description, icon });
-      navigate(`/contracts/${res.data.notebook_id}`);
+      await api.post('/api/compliance-history/notebooks', { name, description, icon });
+      api.get('/api/compliance-history/notebooks')
+        .then((res) => setDocuments(res.data.notebooks || []))
+        .catch(() => { /* keep showing the previous list */ });
+      setWorkspaceCreated(true);
+      if (createResetTimerRef.current !== null) {
+        window.clearTimeout(createResetTimerRef.current);
+      }
+      createResetTimerRef.current = window.setTimeout(() => {
+        setWorkspaceCreated(false);
+      }, 2400);
     } catch (err) {
       notify('error', apiErrorMsg(err, 'homeCreateErr'), 12000);
       throw err;
@@ -307,7 +300,7 @@ export default function PenggunaHome() {
   }, [menuFor]);
 
   const { token } = useAuth();
-  const heroPair = useMemo(() => HERO_PAIRS[pickSessionHeroIndex(token)], [token]);
+  const heroPair = useMemo(() => PENGGUNA_HERO_POOLS[locale][pickSessionHeroIndex(token)], [locale, token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -473,12 +466,13 @@ export default function PenggunaHome() {
       <h3>{t.homeEmptyTitle}</h3>
       <p>{t.homeEmptyBody}</p>
       <button
-        className="ph-button ph-button--primary"
+        className={`ph-button ${workspaceCreated ? 'ph-button--success' : 'ph-button--primary'}`}
         type="button"
         data-tour="ph-empty-new-workspace"
-        onClick={() => setCreateModalOpen(true)}
+        onClick={() => { if (!workspaceCreated) setCreateModalOpen(true); }}
       >
-        <Plus size={16} aria-hidden="true" /> {t.homeCtaNewWorkspace}
+        <PenRedrawPlusCheck active={workspaceCreated} size={16} />
+        <span>{workspaceCreated ? t.homeCtaWorkspaceCreated : t.homeCtaNewWorkspace}</span>
       </button>
     </div>
   ) : null;
@@ -512,13 +506,19 @@ export default function PenggunaHome() {
             <p className="ph-body ph-hero-sub">{heroPair.body}</p>
             <div className="ph-hero-actions">
               <button
-                className="group btn-press-cue ph-button ph-button--primary ph-hero-cta"
+                className={`group btn-press-cue ph-button ph-hero-cta ${workspaceCreated ? 'ph-button--success' : 'ph-button--primary'}`}
                 type="button"
                 data-tour="ph-new-workspace"
-                onClick={() => setCreateModalOpen(true)}
+                onClick={() => { if (!workspaceCreated) setCreateModalOpen(true); }}
               >
-                <Plus size={17} className="icon-plus-spin" aria-hidden="true" />
-                <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
+                <PenRedrawPlusCheck
+                  active={workspaceCreated}
+                  size={17}
+                  className={workspaceCreated ? undefined : 'icon-plus-spin'}
+                />
+                <span className="ph-dock-pill-label">
+                  {workspaceCreated ? t.homeCtaWorkspaceCreated : t.homeCtaNewWorkspace}
+                </span>
               </button>
             </div>
           </div>
@@ -980,13 +980,15 @@ export default function PenggunaHome() {
           phones, so adding a clean workspace stays thumb-reachable. */}
       <div className="ph-dock">
         <button
-          className="ph-dock-pill ph-dock-pill--primary"
+          className={`ph-dock-pill ${workspaceCreated ? 'ph-dock-pill--success' : 'ph-dock-pill--primary'}`}
           type="button"
           data-tour="ph-new-workspace-mobile"
-          onClick={() => setCreateModalOpen(true)}
+          onClick={() => { if (!workspaceCreated) setCreateModalOpen(true); }}
         >
-          <Plus size={17} aria-hidden="true" />
-          <span className="ph-dock-pill-label">{t.homeCtaNewWorkspace}</span>
+          <PenRedrawPlusCheck active={workspaceCreated} size={17} />
+          <span className="ph-dock-pill-label">
+            {workspaceCreated ? t.homeCtaWorkspaceCreated : t.homeCtaNewWorkspace}
+          </span>
         </button>
       </div>
 

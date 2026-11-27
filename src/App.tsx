@@ -115,13 +115,18 @@ function App() {
       <JobStatusProvider userId={user!.id}>
         <UploadProvider>
           <TourProvider key={user!.id} mode="pengguna">
-            <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center' }}>{t.appLoading}</div>}>
-              {location.pathname === '/home' && <PenggunaHome />}
-              {location.pathname === '/contracts' && <PenggunaContracts />}
-              {location.pathname === '/opinion' && <PenggunaOpinion />}
-              {location.pathname === '/account' && <Account />}
-              {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
-            </Suspense>
+            <div className="main-content--pengguna" tabIndex={-1} ref={mainRef}>
+              <span className="visually-hidden" role="status">{showSignedInNote ? t.signedInNote : ''}</span>
+              <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center' }}>{t.appLoading}</div>}>
+                <RouteErrorBoundary key={location.pathname}>
+                  {location.pathname === '/home' && <PenggunaHome />}
+                  {location.pathname === '/contracts' && <PenggunaContracts />}
+                  {location.pathname === '/opinion' && <PenggunaOpinion />}
+                  {location.pathname === '/account' && <Account />}
+                  {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
+                </RouteErrorBoundary>
+              </Suspense>
+            </div>
           </TourProvider>
         </UploadProvider>
       </JobStatusProvider>

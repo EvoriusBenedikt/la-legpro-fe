@@ -92,6 +92,14 @@ interface RepoRow {
   nomor: string | null;
   jenis: string | null;
   status: string | null;
+  source_type?: string | null;
+  source_url?: string | null;
+  portal_label?: string | null;
+  legal_status_snapshot?: string | null;
+  ref_status?: 'fetching' | 'extracting' | 'active' | 'failed';
+  error_message?: string | null;
+  fetched_at?: string | null;
+  upload_id?: string | null;
 }
 
 /* Decorative icon face per extension (port of the prototype's file-icon
@@ -383,6 +391,10 @@ export default function PenggunaNotebook() {
      reported when clicking between rows). */
   const [firstLoadDone, setFirstLoadDone] = useState(false);
   const [loadError, setLoadError] = useState<Msg | null>(null);
+  const [reqAccessReason, setReqAccessReason] = useState('');
+  const [reqAccessRole, setReqAccessRole] = useState<'editor' | 'viewer'>('editor');
+  const [reqAccessSending, setReqAccessSending] = useState(false);
+  const [reqAccessSent, setReqAccessSent] = useState(false);
   /* Grouped notebooks (migration 014): every uploaded document of THIS
      notebook, oldest first — plus the row selected for the right preview. */
   const [docs, setDocs] = useState<NotebookDocItem[]>([]);
@@ -397,6 +409,30 @@ export default function PenggunaNotebook() {
   const [renameWsOpen, setRenameWsOpen] = useState(false);
   const [deleteWsOpen, setDeleteWsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedRefId, setSelectedRefId] = useState<string | null>(null);
+  const [refDrawerData, setRefDrawerData] = useState<{
+    upload_id: string;
+    source_ref: string;
+    display_title: string;
+    source_type: string;
+    source_url_sanitized: string;
+    format: string;
+    has_raw_file?: boolean;
+    fetched_at: string | null;
+    is_active: boolean;
+    content_markdown: string;
+    chunks: Array<{ id: string; index: number; heading: string; token_estimate: number; text: string }>;
+  } | null>(null);
+  const [refFilePreview, setRefFilePreview] = useState<{
+    state: 'idle' | 'loading' | 'ready' | 'fallback';
+    fileType?: 'pdf' | 'docx';
+    url?: string;
+    rawBuffer?: ArrayBuffer;
+  }>({ state: 'idle' });
+  const [refDrawerTab, setRefDrawerTab] = useState<'content' | 'chunks'>('content');
+  const [refDrawerFind, setRefDrawerFind] = useState('');
+  const [refEditingTitle, setRefEditingTitle] = useState(false);
+  const [refTitleDraft, setRefTitleDraft] = useState('');
   const [repo, setRepo] = useState<RepoRow[]>([]);
   const [repoFailed, setRepoFailed] = useState(false);
   /* True until the first rag-sources fetch settles — gates the "no internal
@@ -521,15 +557,91 @@ export default function PenggunaNotebook() {
   }, [selectedId, reportId]);
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (selectedId) setSelectedRefId(null);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedRefId || !reportId) {
+      setRefDrawerData(null);
+      setRefFilePreview({ state: 'idle' });
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setRefFilePreview({ state: 'idle' });
+    api.get(`/api/workspaces/${encodeURIComponent(reportId)}/references/${encodeURIComponent(selectedRefId)}/preview`)
+      .then(async (res) => {
+        if (cancelled) return;
+        const data = res.data;
+        setRefDrawerData(data);
+        setRefTitleDraft(data.display_title || '');
+        setRefEditingTitle(false);
+        setRefDrawerTab('content');
+        setRefDrawerFind('');
+
+        const fmt = String(data.format || '').toLowerCase();
+        if (data.has_raw_file && (fmt === 'pdf' || fmt === 'docx')) {
+          setRefFilePreview({ state: 'loading' });
+          try {
+            const fileRes = await api.get<{ data: string; format: string }>(
+              `/api/workspaces/${encodeURIComponent(reportId)}/references/${encodeURIComponent(selectedRefId)}/file`,
+            );
+            if (cancelled) return;
+            const binary = atob(fileRes.data.data);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+            const resolvedFmt = (fileRes.data.format || fmt).toLowerCase();
+            if (resolvedFmt === 'docx') {
+              setRefFilePreview({ state: 'ready', fileType: 'docx', rawBuffer: bytes.buffer });
+            } else {
+              const blob = new Blob([bytes], { type: 'application/pdf' });
+              objectUrl = URL.createObjectURL(blob);
+              setRefFilePreview({ state: 'ready', fileType: 'pdf', url: objectUrl });
+            }
+          } catch {
+            if (!cancelled) setRefFilePreview({ state: 'fallback' });
+          }
+        } else {
+          setRefFilePreview({ state: 'fallback' });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRefDrawerData(null);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [reportId, selectedRefId]);
+
+  const handleSaveRefTitle = async () => {
+    if (!selectedRefId || !reportId || !refTitleDraft.trim()) {
+      setRefEditingTitle(false);
+      return;
+    }
+    try {
+      const res = await api.patch<{ title: string }>(
+        `/api/workspaces/${encodeURIComponent(reportId)}/references/${encodeURIComponent(selectedRefId)}/title`,
+        { title: refTitleDraft.trim() },
+      );
+      setRefDrawerData((prev) => (prev ? { ...prev, display_title: res.data.title } : prev));
+      setRepo((prev) => prev.map((r) => (r.source_ref === `internal:${selectedRefId}` ? { ...r, judul: res.data.title } : r)));
+    } finally {
+      setRefEditingTitle(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedId && !selectedRefId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !uploadOpen && !refUploadOpen && !renameTarget && !deleteTarget && !renameWsOpen && !deleteWsOpen && !compareModalOpen) {
         setSelectedId(null);
+        setSelectedRefId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedId, uploadOpen, refUploadOpen, renameTarget, deleteTarget, renameWsOpen, deleteWsOpen, compareModalOpen]);
+  }, [selectedId, selectedRefId, uploadOpen, refUploadOpen, renameTarget, deleteTarget, renameWsOpen, deleteWsOpen, compareModalOpen]);
 
   /* Reference base: the shared document repository (klasifikasi-filtered
      server-side by role; failures leave a small honest note). */
@@ -564,6 +676,17 @@ export default function PenggunaNotebook() {
       await refetchRefList();
     })();
   }, [refetchRefList, reportId]);
+
+  // Poll Reference Base every 2.5s while any URL import is fetching or extracting
+  useEffect(() => {
+    if (isTourDemoId(reportId)) return;
+    const hasInFlight = repo.some((r) => r.ref_status === 'fetching' || r.ref_status === 'extracting');
+    if (!hasInFlight) return;
+    const timer = window.setTimeout(() => {
+      void refetchRefList();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [repo, refetchRefList, reportId]);
 
   /* Refresh when an analysis job finishes while this page is open. Uploads
      started here passed this notebook's id, so the new document ARRIVES in
@@ -952,7 +1075,82 @@ export default function PenggunaNotebook() {
             <AlertTriangle size={36} aria-hidden="true" />
             <h3>{t.nbLoadErrorTitle}</h3>
             <p>{msg(t, loadError)}</p>
-            <Link className="nb-btn nb-btn--primary" to="/home">
+            {reportId && (
+              <div style={{ width: '100%', maxWidth: 420, marginTop: 12, textAlign: 'left' }}>
+                {reqAccessSent ? (
+                  <p style={{ color: 'var(--success-text)', fontWeight: 600, textAlign: 'center' }}>
+                    {t.notifReqAccessSent}
+                  </p>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (reqAccessReason.trim().length < 5 || reqAccessSending) return;
+                      setReqAccessSending(true);
+                      try {
+                        await api.post('/api/notifications/access-requests', {
+                          target_type: 'workspace',
+                          target_id: reportId,
+                          reason: reqAccessReason.trim(),
+                          requested_role: reqAccessRole,
+                        });
+                        setReqAccessSent(true);
+                        notify('success', t.notifReqAccessSent);
+                      } catch (err) {
+                        notify('error', apiErrorMsg(err, 'errSystem'));
+                      } finally {
+                        setReqAccessSending(false);
+                      }
+                    }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
+                    <textarea
+                      rows={3}
+                      value={reqAccessReason}
+                      onChange={(e) => setReqAccessReason(e.target.value)}
+                      placeholder={t.notifReqAccessPlaceholder}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border-color)',
+                        background: 'var(--bg-element)',
+                        color: 'var(--text-primary)',
+                        font: 'inherit',
+                        fontSize: '0.85rem',
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <select
+                        value={reqAccessRole}
+                        onChange={(e) => setReqAccessRole(e.target.value as 'editor' | 'viewer')}
+                        aria-label={t.notifGrantRole}
+                        style={{
+                          padding: '7px 10px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border-color)',
+                          background: 'var(--bg-element)',
+                          color: 'var(--text-primary)',
+                          font: 'inherit',
+                          fontSize: '0.82rem',
+                        }}
+                      >
+                        <option value="editor">{t.notifRoleEditor}</option>
+                        <option value="viewer">{t.notifRoleViewer}</option>
+                      </select>
+                      <button
+                        className="nb-btn nb-btn--primary"
+                        type="submit"
+                        disabled={reqAccessSending || reqAccessReason.trim().length < 5}
+                      >
+                        {t.notifReqAccessSubmit}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+            <Link className="nb-btn" to="/home" style={{ marginTop: 10 }}>
               <RefreshCw size={15} aria-hidden="true" /> {t.nbBackHome}
             </Link>
           </div>
@@ -1030,7 +1228,7 @@ export default function PenggunaNotebook() {
                   )}
                   <div className="nb-sidebar-heading">
                     <div className="nb-sidebar-title-group">
-                      <h1>{t.nbRefTitle}</h1>
+                      <h1 title={t.nbRefTitle}>References</h1>
                       <span className="nb-info-tip" title={t.nbRefSub} aria-label={t.nbRefSub}>
                         <Info size={14} aria-hidden="true" />
                       </span>
@@ -1136,25 +1334,78 @@ export default function PenggunaNotebook() {
                           </div>
                         )}
                         {visibleRepo.map((row) => {
-                          const isActiveRef = checkedRefs.has(row.source_ref);
+                          const isFetchingRef = row.ref_status === 'fetching' || row.ref_status === 'extracting';
+                          const isFailedRef = row.ref_status === 'failed';
+                          const isActiveRef = !isFetchingRef && !isFailedRef && checkedRefs.has(row.source_ref);
+                          const badgeText = row.source_type === 'url'
+                            ? 'Internal · URL'
+                            : row.portal_label
+                              ? `${row.portal_label} · ${row.legal_status_snapshot ?? row.status ?? ''}`
+                              : row.status;
+                          const fetchedTip = row.fetched_at ? `Fetched ${new Date(row.fetched_at).toLocaleDateString()}` : undefined;
+                          const internalUid = row.source_ref.startsWith('internal:') ? row.source_ref.replace(/^internal:/, '') : null;
+                          const canPreviewRef = !!internalUid && !isFetchingRef && !isFailedRef;
+                          const isRefSelected = !!internalUid && selectedRefId === internalUid;
                           return (
-                            <label className="nb-repo-item" key={row.source_ref}>
+                            <div
+                              className={`nb-repo-item${isRefSelected ? ' is-selected' : ''}`}
+                              key={row.source_ref}
+                              onClick={() => {
+                                if (!canPreviewRef || !internalUid) return;
+                                setSelectedId(null);
+                                setSelectedRefId(internalUid);
+                              }}
+                              style={{
+                                cursor: canPreviewRef ? 'pointer' : undefined,
+                                borderLeft: isRefSelected ? '3px solid var(--accent-color)' : undefined,
+                                opacity: isFailedRef ? 0.78 : undefined,
+                              }}
+                            >
                               <input
                                 type="checkbox"
                                 className="nb-select nb-repo-check"
                                 checked={isActiveRef}
+                                disabled={isFetchingRef || isFailedRef}
+                                onClick={(e) => e.stopPropagation()}
                                 onChange={() => toggleRef(row.source_ref)}
                                 aria-label={t.nbSelectDoc}
                               />
                               <span className="nb-repo-item-body">
                                 <span className="nb-repo-item-top">
                                   <strong title={row.judul}>{row.judul}</strong>
-                                  <span>{row.status}</span>
+                                  <span title={fetchedTip}>{badgeText}</span>
                                 </span>
-                                <small>{row.jenis} · {row.nomor}</small>
-                                <span className={`nb-repo-usage${isActiveRef ? ' is-active' : ''}`}>
-                                  {isActiveRef ? 'Active in AI cross-check' : 'Excluded from cross-check'}
-                                </span>
+                                <small>
+                                  {row.jenis} · {row.nomor}
+                                  {row.source_url && (
+                                    <>
+                                      {' · '}
+                                      <a
+                                        href={row.source_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        title={fetchedTip || row.source_url}
+                                        onClick={(e) => e.stopPropagation()}
+                                        style={{ color: 'var(--accent-color)', textDecoration: 'underline' }}
+                                      >
+                                        Source
+                                      </a>
+                                    </>
+                                  )}
+                                </small>
+                                {isFetchingRef ? (
+                                  <span className="nb-repo-usage" style={{ color: 'var(--accent-color)' }}>
+                                    Importing from URL…
+                                  </span>
+                                ) : isFailedRef ? (
+                                  <span className="nb-repo-usage" style={{ color: '#e11d48' }}>
+                                    {row.error_message || 'Import failed'}
+                                  </span>
+                                ) : (
+                                  <span className={`nb-repo-usage${isActiveRef ? ' is-active' : ''}`}>
+                                    {isActiveRef ? 'Active in AI cross-check' : 'Excluded from cross-check'}
+                                  </span>
+                                )}
                               </span>
                               <button
                                 type="button"
@@ -1163,6 +1414,7 @@ export default function PenggunaNotebook() {
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
+                                  if (isRefSelected) setSelectedRefId(null);
                                   void handleDeleteRef(row);
                                 }}
                                 aria-label={`${t.cuClearFile} ${row.judul}`}
@@ -1170,7 +1422,7 @@ export default function PenggunaNotebook() {
                               >
                                 <Trash2 size={13} aria-hidden="true" />
                               </button>
-                            </label>
+                            </div>
                           );
                         })}
                       </div>
@@ -1296,254 +1548,391 @@ export default function PenggunaNotebook() {
                         Draf <span className="nb-filter-count">{formatNumber(workspaceStats.draftCount)}</span>
                       </button>
                     </div>
-                  <div className="nb-toolbar-right">
-                    <label className="nb-search nb-search--small">
-                      <Search size={13} aria-hidden="true" />
-                      <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder={t.nbSearchDocs} aria-label={t.nbSearchDocs} />
-                      {docQuery && (
-                        <button type="button" className="nb-clear" onClick={() => setDocQuery('')} aria-label={t.cmSearchClear}>
-                          <X size={12} aria-hidden="true" />
-                        </button>
-                      )}
-                    </label>
-                    <select
-                      className="nb-sort-select"
-                      value={docSort}
-                      onChange={(e) => setDocSort(e.target.value as 'latest' | 'most_risks' | 'name')}
-                      aria-label="Sort documents"
-                    >
-                      <option value="latest">Latest analyzed</option>
-                      <option value="most_risks">Most risks</option>
-                      <option value="name">Name</option>
-                    </select>
-                  </div>
-                </div>
-                {visibleDocs.length > 0 ? (
-                  <div className="nb-list" role="table" aria-label={t.nbDocTitle}>
-                  <div className="nb-list-head" role="row">
-                    <span role="columnheader">{t.nbColDocument}</span>
-                    <span role="columnheader">{t.nbColReview}</span>
-                    <span role="columnheader">RISKS</span>
-                    <span role="columnheader">{t.nbColAnalyzed}</span>
-                    <span role="columnheader">{t.nbColType}</span>
-                    <span role="columnheader" className="nb-col-actions">{t.nbColActions}</span>
-                  </div>
-                  {visibleDocs.map((doc) => {
-                    const ext = extOf(doc.filename);
-                    const selected = doc.id === selectedId;
-                    const notif = unreadByDoc[doc.id] ?? doc.notification_state ?? null;
-                    const docMuted = isWorkspaceMuted || mutedDocuments.has(doc.id) || !!doc.is_muted;
-                    const editorName = notif?.latest_editor_name || notif?.latest_editor?.name || '';
-                    const otherCount = notif?.other_editors_count ?? Math.max(0, (notif?.unread_editor_count ?? 1) - 1);
-                    const agoSec = notif?.last_edited_at ? (Date.now() - Date.parse(notif.last_edited_at)) / 1000 : 0;
-                    let notifLabel = '';
-                    if (notif?.has_unread_edits && !docMuted) {
-                      if (notif.event_type === 'comment_reply') {
-                        notifLabel = fill(t.notifCommentReply, { name: editorName });
-                      } else if (notif.event_type === 'comment_resolved') {
-                        notifLabel = fill(t.notifCommentResolved, { name: editorName });
-                      } else if (notif.event_type === 'comment_added') {
-                        notifLabel = fill(t.notifCommentAdded, { name: editorName });
-                      } else if (otherCount > 0) {
-                        notifLabel = fill(t.notifDocEditedOthers, { name: editorName, n: otherCount });
-                      } else {
-                        notifLabel = fill(t.notifDocEdited, { name: editorName });
-                      }
-                    }
-                    return (
-                      <div
-                        key={doc.id}
-                        role="row"
-                        tabIndex={0}
-                        className={selected ? 'nb-row selected' : 'nb-row'}
-                        aria-selected={selected}
-                        onClick={(e) => {
-                          // Phones never fire dblclick on a tap, so the
-                          // desktop pattern (click = preview, double-click =
-                          // open) dead-ends there. Touch input opens the
-                          // workspace on the first tap; mouse/pen keep the
-                          // two-step flow (2026-10-26 mobile report).
-                          const pe = e.nativeEvent as PointerEvent;
-                          const isTouch = pe.pointerType
-                            ? pe.pointerType !== 'mouse'
-                            : window.matchMedia('(pointer: coarse)').matches;
-                          if (isTouch) {
-                            navigate(`/contracts/${doc.id}/workspace`);
-                            return;
-                          }
-                          setSelectedId(doc.id);
-                        }}
-                        onDoubleClick={() => navigate(`/contracts/${doc.id}/workspace`)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            navigate(`/contracts/${doc.id}/workspace`);
-                          } else if (e.key === ' ') {
-                            e.preventDefault();
-                            setSelectedId(doc.id);
-                          }
-                        }}
-                        title={t.nbDocSub}
+                    <div className="nb-toolbar-right">
+                      <label className="nb-search nb-search--small">
+                        <Search size={13} aria-hidden="true" />
+                        <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder={t.nbSearchDocs} aria-label={t.nbSearchDocs} />
+                        {docQuery && (
+                          <button type="button" className="nb-clear" onClick={() => setDocQuery('')} aria-label={t.cmSearchClear}>
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        )}
+                      </label>
+                      <select
+                        className="nb-sort-select"
+                        value={docSort}
+                        onChange={(e) => setDocSort(e.target.value as 'latest' | 'most_risks' | 'name')}
+                        aria-label="Sort documents"
                       >
-                        <span aria-hidden="true" className="nb-row-indicator" />
-                        <span className="nb-row-name" role="cell">
-                          <span className={`nb-file-icon ${EXT_ACCENTS[ext] ?? 'slate'}`}><FileText size={17} aria-hidden="true" /></span>
-                          <span className="nb-row-title">
-                            {(() => {
-                              const dotIdx = doc.filename.lastIndexOf('.');
-                              const baseName = dotIdx > 0 ? doc.filename.slice(0, dotIdx) : doc.filename;
-                              const extPart = dotIdx > 0 ? doc.filename.slice(dotIdx) : '';
-                              return (
-                                <strong title={doc.filename}>
-                                  {baseName}
-                                  {extPart && <span className="nb-filename-ext">{extPart}</span>}
-                                </strong>
-                              );
-                            })()}
-                            <small>{doc.company_name || titleOf(doc.filename)}</small>
-                            {docMuted ? (
-                              <span className="nb-notif-pill nb-notif-pill--muted">
-                                <BellOff size={10} aria-hidden="true" /> {t.notifMutedBadge}
-                              </span>
-                            ) : notifLabel ? (
-                              <span className={`nb-notif-pill${notif?.event_type === 'comment_reply' ? ' nb-notif-pill--reply' : ''}`}>
-                                <span className="nb-notif-dot" aria-hidden="true" />
-                                {notifLabel} · {formatAgo(t, agoSec)}
-                              </span>
-                            ) : null}
-                          </span>
-                        </span>
-                        <span className="nb-row-chip" role="cell">
-                          {doc.analysis_status === 'analyzing' ? (
-                            <span
-                              className="nb-status-badge"
-                              style={{
-                                color: '#0284c7',
-                                backgroundColor: 'rgba(56, 189, 248, 0.14)',
-                                borderColor: 'rgba(56, 189, 248, 0.35)',
-                              }}
-                              title="Dokumen sudah terunggah dan sedang dianalisis"
-                            >
-                              <span className="nb-status-dot" style={{ backgroundColor: '#0284c7' }} />
-                              <span className="nb-status-label">Analyzing...</span>
-                            </span>
-                          ) : (() => {
-                            const st: ReviewStatus = doc.review_status || 'draft';
-                            const conf = STATUS_CONFIG[st] || STATUS_CONFIG.draft;
-                            return (
-                              <span
-                                className="nb-status-badge"
-                                style={{
-                                  color: conf.color,
-                                  backgroundColor: conf.bg,
-                                  borderColor: `color-mix(in srgb, ${conf.color} 28%, transparent)`,
-                                }}
-                                title={`Status Review: ${conf.label} - ${conf.desc}`}
-                              >
-                                <span className="nb-status-dot" style={{ backgroundColor: conf.color }} />
-                                <span className="nb-status-label">{conf.label}</span>
-                              </span>
-                            );
-                          })()}
-                        </span>
-                        <span className="nb-row-risk" role="cell">
-                          {doc.analysis_status === 'analyzing' ? (
-                            <span className="nb-risk-pill nb-risk-pill--pending">Pending</span>
-                          ) : (() => {
-                            const fatal = doc.fatal_count ?? 0;
-                            const beresiko = doc.risk_count ?? 0;
-                            const totalRisk = fatal + beresiko;
-                            if (totalRisk > 0) {
-                              return (
-                                <span className={`nb-risk-pill ${fatal > 0 ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
-                                  {formatNumber(totalRisk)} {totalRisk === 1 ? 'Risk' : 'Risks'}
-                                </span>
-                              );
-                            }
-                            if ((doc.total_clauses ?? 0) > 0 || (doc.sesuai_count ?? 0) > 0) {
-                              return <span className="nb-risk-pill nb-risk-pill--emerald">Compliant</span>;
-                            }
-                            return <span className="nb-risk-pill nb-risk-pill--neutral">Analyzed</span>;
-                          })()}
-                        </span>
-                        <span className="nb-row-cell" role="cell">{formatDate(doc.created_at)}</span>
-                        <span className="nb-type-cell" role="cell">{ext.toUpperCase() || 'FILE'}</span>
-                        <span className="nb-actions-cell" role="cell" onClick={(e) => e.stopPropagation()}>
-                          <DocumentActionMenu
-                            doc={doc}
-                            onRename={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              setRenameTarget(doc);
-                            }}
-                            onDelete={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              setDeleteTarget(doc);
-                            }}
-                            onStatusChange={(newStatus) => void handleStatusChange(doc, newStatus)}
-                            onDownloadOriginal={() => void handleDownloadOriginal(doc)}
-                            onExportReport={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              void handleExportReport(doc);
-                            }}
-                            onReanalyze={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              handleReanalyze(doc);
-                            }}
-                            onCompare={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              handleOpenCompare(doc);
-                            }}
-                            isMuted={mutedDocuments.has(doc.id) || !!doc.is_muted}
-                            onToggleMute={() => {
-                              if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
-                                notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                                return;
-                              }
-                              void toggleMute('document', doc.id, !(mutedDocuments.has(doc.id) || !!doc.is_muted));
-                            }}
-                          />
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                ) : (
-                  <div className="nb-panel nb-panel--flat">
-                    <Inbox size={34} aria-hidden="true" />
-                    <h3>{t.homeNoMatchTitle}</h3>
-                    <p>{t.homeNoMatchBody}</p>
-                    <button className="nb-btn nb-btn--ghost" type="button" onClick={() => { setDocQuery(''); setDocFilter('all'); }}>{t.cmClearFilters}</button>
+                        <option value="latest">Latest analyzed</option>
+                        <option value="most_risks">Most risks</option>
+                        <option value="name">Name</option>
+                      </select>
+                    </div>
                   </div>
-                )}
+                  {visibleDocs.length > 0 ? (
+                    <div className="nb-list" role="table" aria-label={t.nbDocTitle}>
+                      <div className="nb-list-head" role="row">
+                        <span role="columnheader">{t.nbColDocument}</span>
+                        <span role="columnheader">{t.nbColReview}</span>
+                        <span role="columnheader">RISKS</span>
+                        <span role="columnheader">{t.nbColAnalyzed}</span>
+                        <span role="columnheader">{t.nbColType}</span>
+                        <span role="columnheader" className="nb-col-actions">{t.nbColActions}</span>
+                      </div>
+                      {visibleDocs.map((doc) => {
+                        const ext = extOf(doc.filename);
+                        const selected = doc.id === selectedId;
+                        const notif = unreadByDoc[doc.id] ?? doc.notification_state ?? null;
+                        const docMuted = isWorkspaceMuted || mutedDocuments.has(doc.id) || !!doc.is_muted;
+                        const editorName = notif?.latest_editor_name || notif?.latest_editor?.name || '';
+                        const otherCount = notif?.other_editors_count ?? Math.max(0, (notif?.unread_editor_count ?? 1) - 1);
+                        const agoSec = notif?.last_edited_at ? (Date.now() - Date.parse(notif.last_edited_at)) / 1000 : 0;
+                        let notifLabel = '';
+                        if (notif?.has_unread_edits && !docMuted) {
+                          if (notif.event_type === 'comment_reply') {
+                            notifLabel = fill(t.notifCommentReply, { name: editorName });
+                          } else if (notif.event_type === 'comment_resolved') {
+                            notifLabel = fill(t.notifCommentResolved, { name: editorName });
+                          } else if (notif.event_type === 'comment_added') {
+                            notifLabel = fill(t.notifCommentAdded, { name: editorName });
+                          } else if (otherCount > 0) {
+                            notifLabel = fill(t.notifDocEditedOthers, { name: editorName, n: otherCount });
+                          } else {
+                            notifLabel = fill(t.notifDocEdited, { name: editorName });
+                          }
+                        }
+                        return (
+                          <div
+                            key={doc.id}
+                            role="row"
+                            tabIndex={0}
+                            className={selected ? 'nb-row selected' : 'nb-row'}
+                            aria-selected={selected}
+                            onClick={(e) => {
+                              // Phones never fire dblclick on a tap, so the
+                              // desktop pattern (click = preview, double-click =
+                              // open) dead-ends there. Touch input opens the
+                              // workspace on the first tap; mouse/pen keep the
+                              // two-step flow (2026-10-26 mobile report).
+                              const pe = e.nativeEvent as PointerEvent;
+                              const isTouch = pe.pointerType
+                                ? pe.pointerType !== 'mouse'
+                                : window.matchMedia('(pointer: coarse)').matches;
+                              if (isTouch) {
+                                navigate(`/contracts/${doc.id}/workspace`);
+                                return;
+                              }
+                              setSelectedId(doc.id);
+                            }}
+                            onDoubleClick={() => navigate(`/contracts/${doc.id}/workspace`)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                navigate(`/contracts/${doc.id}/workspace`);
+                              } else if (e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedId(doc.id);
+                              }
+                            }}
+                            title={t.nbDocSub}
+                          >
+                            <span aria-hidden="true" className="nb-row-indicator" />
+                            <span className="nb-row-name" role="cell">
+                              <span className={`nb-file-icon ${EXT_ACCENTS[ext] ?? 'slate'}`}><FileText size={17} aria-hidden="true" /></span>
+                              <span className="nb-row-title">
+                                {(() => {
+                                  const dotIdx = doc.filename.lastIndexOf('.');
+                                  const baseName = dotIdx > 0 ? doc.filename.slice(0, dotIdx) : doc.filename;
+                                  const extPart = dotIdx > 0 ? doc.filename.slice(dotIdx) : '';
+                                  return (
+                                    <strong title={doc.filename}>
+                                      {baseName}
+                                      {extPart && <span className="nb-filename-ext">{extPart}</span>}
+                                    </strong>
+                                  );
+                                })()}
+                                <small>{doc.company_name || titleOf(doc.filename)}</small>
+                                {docMuted ? (
+                                  <span className="nb-notif-pill nb-notif-pill--muted">
+                                    <BellOff size={10} aria-hidden="true" /> {t.notifMutedBadge}
+                                  </span>
+                                ) : notifLabel ? (
+                                  <span className={`nb-notif-pill${notif?.event_type === 'comment_reply' ? ' nb-notif-pill--reply' : ''}`}>
+                                    <span className="nb-notif-dot" aria-hidden="true" />
+                                    {notifLabel} · {formatAgo(t, agoSec)}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </span>
+                            <span className="nb-row-chip" role="cell">
+                              {doc.analysis_status === 'analyzing' ? (
+                                <span
+                                  className="nb-status-badge"
+                                  style={{
+                                    color: '#0284c7',
+                                    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+                                    borderColor: 'rgba(56, 189, 248, 0.35)',
+                                  }}
+                                  title="Dokumen sudah terunggah dan sedang dianalisis"
+                                >
+                                  <span className="nb-status-dot" style={{ backgroundColor: '#0284c7' }} />
+                                  <span className="nb-status-label">Analyzing...</span>
+                                </span>
+                              ) : (() => {
+                                const st: ReviewStatus = doc.review_status || 'draft';
+                                const conf = STATUS_CONFIG[st] || STATUS_CONFIG.draft;
+                                return (
+                                  <span
+                                    className="nb-status-badge"
+                                    style={{
+                                      color: conf.color,
+                                      backgroundColor: conf.bg,
+                                      borderColor: `color-mix(in srgb, ${conf.color} 28%, transparent)`,
+                                    }}
+                                    title={`Status Review: ${conf.label} - ${conf.desc}`}
+                                  >
+                                    <span className="nb-status-dot" style={{ backgroundColor: conf.color }} />
+                                    <span className="nb-status-label">{conf.label}</span>
+                                  </span>
+                                );
+                              })()}
+                            </span>
+                            <span className="nb-row-risk" role="cell">
+                              {doc.analysis_status === 'analyzing' ? (
+                                <span className="nb-risk-pill nb-risk-pill--pending">Pending</span>
+                              ) : (() => {
+                                const fatal = doc.fatal_count ?? 0;
+                                const beresiko = doc.risk_count ?? 0;
+                                const totalRisk = fatal + beresiko;
+                                if (totalRisk > 0) {
+                                  return (
+                                    <span className={`nb-risk-pill ${fatal > 0 ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
+                                      {formatNumber(totalRisk)} {totalRisk === 1 ? 'Risk' : 'Risks'}
+                                    </span>
+                                  );
+                                }
+                                if ((doc.total_clauses ?? 0) > 0 || (doc.sesuai_count ?? 0) > 0) {
+                                  return <span className="nb-risk-pill nb-risk-pill--emerald">Compliant</span>;
+                                }
+                                return <span className="nb-risk-pill nb-risk-pill--neutral">Analyzed</span>;
+                              })()}
+                            </span>
+                            <span className="nb-row-cell" role="cell">{formatDate(doc.created_at)}</span>
+                            <span className="nb-type-cell" role="cell">{ext.toUpperCase() || 'FILE'}</span>
+                            <span className="nb-actions-cell" role="cell" onClick={(e) => e.stopPropagation()}>
+                              <DocumentActionMenu
+                                doc={doc}
+                                onRename={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  setRenameTarget(doc);
+                                }}
+                                onDelete={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  setDeleteTarget(doc);
+                                }}
+                                onStatusChange={(newStatus) => void handleStatusChange(doc, newStatus)}
+                                onDownloadOriginal={() => void handleDownloadOriginal(doc)}
+                                onExportReport={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  void handleExportReport(doc);
+                                }}
+                                onReanalyze={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  handleReanalyze(doc);
+                                }}
+                                onCompare={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  handleOpenCompare(doc);
+                                }}
+                                isMuted={mutedDocuments.has(doc.id) || !!doc.is_muted}
+                                onToggleMute={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  void toggleMute('document', doc.id, !(mutedDocuments.has(doc.id) || !!doc.is_muted));
+                                }}
+                              />
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="nb-panel nb-panel--flat">
+                      <Inbox size={34} aria-hidden="true" />
+                      <h3>{t.homeNoMatchTitle}</h3>
+                      <p>{t.homeNoMatchBody}</p>
+                      <button className="nb-btn nb-btn--ghost" type="button" onClick={() => { setDocQuery(''); setDocFilter('all'); }}>{t.cmClearFilters}</button>
+                    </div>
+                  )}
                 </div>
               </div>
               {/* Analysis moved out of the page: it lives embedded in the
                   document workspace (double-click a row above, phase-2c). */}
             </section>
 
-            {/* ── right: summary preview of the SELECTED document ── */}
+            {/* ── right: unified drawer (document OR reference mode) ── */}
             <aside
-              className={`nb-insight${selectedId ? ' is-open' : ''}${switching ? ' nb-insight--switching' : ''}`}
+              className={`nb-insight${(selectedId || selectedRefId) ? ' is-open' : ''}${switching ? ' nb-insight--switching' : ''}`}
               data-tour="nb-preview"
-              inert={!selectedId ? true : undefined}
+              inert={!(selectedId || selectedRefId) ? true : undefined}
             >
               <div className="nb-insight-inner">
-                {selectedId && !detail ? (
+                {selectedRefId ? (
+                  !refDrawerData ? (
+                    <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
+                  ) : (
+                    <div key={`reference-${refDrawerData.upload_id}`} className="animate-preview-fade nb-insight-content">
+                      <div className="nb-insight-heading">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+                          <span className="nb-kicker" style={{ whiteSpace: 'nowrap' }}>REFERENCE DOCUMENT</span>
+                          <span style={{ fontSize: '0.68rem', fontWeight: 600, padding: '2px 7px', borderRadius: 999, background: 'var(--bg-element)', border: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
+                            {refDrawerData.source_type === 'url' ? 'Internal · URL' : 'Internal'}
+                          </span>
+                        </div>
+                        <div className="nb-insight-actions" style={{ flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="group nb-row-action-btn"
+                            onClick={() => setSelectedRefId(null)}
+                            title="Close preview (Esc)"
+                            aria-label="Close preview"
+                          >
+                            <X size={15} className="icon-plus-spin" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="group nb-row-action-btn"
+                            onClick={() => setRefEditingTitle(true)}
+                            title="Rename reference"
+                            aria-label="Rename reference"
+                          >
+                            <Pencil size={15} className="icon-pencil-flick" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="nb-selected" style={{ alignItems: 'stretch', flexDirection: 'column', gap: 8 }}>
+                        {refEditingTitle ? (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input
+                              type="text"
+                              value={refTitleDraft}
+                              onChange={(e) => setRefTitleDraft(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveRefTitle(); }}
+                              style={{ flex: 1, padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-element)', color: 'var(--text-primary)', fontSize: '0.86rem', fontWeight: 600 }}
+                            />
+                            <button type="button" className="nb-btn nb-btn--secondary" onClick={() => void handleSaveRefTitle()}>Save</button>
+                          </div>
+                        ) : (
+                          <strong style={{ fontSize: '0.96rem', color: 'var(--text-primary)' }}>{refDrawerData.display_title}</strong>
+                        )}
+                        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {refDrawerData.source_url_sanitized && (
+                            <a href={refDrawerData.source_url_sanitized} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-color)', textDecoration: 'underline' }}>
+                              {refDrawerData.source_url_sanitized.replace(/^https:\/\//, '').slice(0, 46)} ↗
+                            </a>
+                          )}
+                          {refDrawerData.fetched_at && (
+                            <span>Fetched {new Date(refDrawerData.fetched_at).toLocaleDateString()}</span>
+                          )}
+                        </div>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={checkedRefs.has(refDrawerData.source_ref)}
+                            onChange={() => toggleRef(refDrawerData.source_ref)}
+                          />
+                          <span>Active in AI cross-check</span>
+                        </label>
+                      </div>
+
+                      {/* Equal-Width 2-Tab Pill */}
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, padding: 3, borderRadius: 9, background: 'var(--bg-element)', border: '1px solid var(--border-color)', marginBottom: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => setRefDrawerTab('content')}
+                          style={{ padding: '6px 8px', borderRadius: 6, border: 'none', font: 'inherit', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', background: refDrawerTab === 'content' ? 'var(--bg-card)' : 'transparent', color: refDrawerTab === 'content' ? 'var(--accent-color)' : 'var(--text-secondary)' }}
+                        >
+                          CONTENT
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRefDrawerTab('chunks')}
+                          style={{ padding: '6px 8px', borderRadius: 6, border: 'none', font: 'inherit', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', background: refDrawerTab === 'chunks' ? 'var(--bg-card)' : 'transparent', color: refDrawerTab === 'chunks' ? 'var(--accent-color)' : 'var(--text-secondary)' }}
+                        >
+                          INDEXED CHUNKS ({refDrawerData.chunks.length})
+                        </button>
+                      </div>
+
+                      {refDrawerTab === 'content' ? (
+                        refFilePreview.state === 'loading' ? (
+                          <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
+                        ) : refFilePreview.state === 'ready' ? (
+                          refFilePreview.fileType === 'docx' && refFilePreview.rawBuffer ? (
+                            <div className="nb-frame nb-frame--docx">
+                              <DocxViewer data={refFilePreview.rawBuffer} filename={refDrawerData.display_title} />
+                            </div>
+                          ) : refFilePreview.url ? (
+                            <iframe
+                              className="nb-frame"
+                              src={refFilePreview.url}
+                              title={`Preview: ${refDrawerData.display_title}`}
+                            />
+                          ) : null
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <input
+                              type="text"
+                              value={refDrawerFind}
+                              onChange={(e) => setRefDrawerFind(e.target.value)}
+                              placeholder="Search inside reference…"
+                              style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-element)', color: 'var(--text-primary)', fontSize: '0.8rem' }}
+                            />
+                            <div style={{ maxHeight: '52vh', overflowY: 'auto', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-element)', fontSize: '0.8rem', lineHeight: 1.55, whiteSpace: 'pre-wrap', color: 'var(--text-primary)' }}>
+                              {refDrawerFind.trim()
+                                ? refDrawerData.content_markdown
+                                  .split('\n')
+                                  .filter((ln) => ln.toLowerCase().includes(refDrawerFind.trim().toLowerCase()))
+                                  .join('\n') || 'No matching lines.'
+                                : refDrawerData.content_markdown}
+                            </div>
+                          </div>
+                        )
+                      ) : (
+                        <div style={{ maxHeight: '56vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {refDrawerData.chunks.map((c) => (
+                            <details key={c.id} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-element)' }}>
+                              <summary style={{ cursor: 'pointer', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                                Chunk {c.index} · {c.heading} · ~{c.token_estimate} tokens
+                              </summary>
+                              <p style={{ margin: '8px 0 0', fontSize: '0.76rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', color: 'var(--text-secondary)' }}>
+                                {c.text}
+                              </p>
+                            </details>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                ) : selectedId && !detail ? (
                   <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
                 ) : detail ? (
                   <div key={detail.id} className="animate-preview-fade nb-insight-content">
@@ -1565,182 +1954,182 @@ export default function PenggunaNotebook() {
                         >
                           <X size={15} className="icon-plus-spin" aria-hidden="true" />
                         </button>
-                    <button
-                      type="button"
-                      className="group nb-row-action-btn"
-                      onClick={() => {
-                        if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
-                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                          return;
-                        }
-                        setRenameTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
-                      }}
-                      title={t.nbRenameDoc}
-                      aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
-                    >
-                      <Pencil size={15} className="icon-pencil-flick" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="group nb-row-action-btn nb-row-action-btn--delete"
-                      onClick={() => {
-                        if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
-                          notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
-                          return;
-                        }
-                        setDeleteTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
-                      }}
-                      title={t.nbDeleteDoc}
-                      aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
-                    >
-                      <Trash2 size={15} className="icon-trash-wiggle" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                <div className="nb-selected">
-                  <div className="nb-selected-main">
-                    <span className={`nb-file-icon ${EXT_ACCENTS[fromExt] ?? 'slate'}`}><FileText size={18} aria-hidden="true" /></span>
-                    <span className="nb-selected-copy">
-                      <strong title={detail.filename}>{titleOf(detail.filename).replace(/_/g, '_\u200B')}</strong>
-                      <span>{summary?.jenis_dokumen ?? notebookName} · {extOf(detail.filename).toUpperCase() || 'FILE'}</span>
-                      <small className="nb-selected-meta">
-                        {summary?.pihak_pertama || summary?.pihak_kedua
-                          ? `${summary?.pihak_pertama || '—'} · ${summary?.pihak_kedua || '—'}`
-                          : `Analyzed ${formatDate(detail.created_at)}`}
-                      </small>
-                    </span>
-                  </div>
-                  <Link
-                    to={`/contracts/${detail.id}/workspace`}
-                    className="group btn-press-cue nb-btn nb-btn--dark nb-open-ws-btn"
-                    data-tour="nb-open-workspace"
-                  >
-                    <span>{t.homeOpenWorkspace}</span>
-                    <ArrowRight size={14} className="icon-arrow-right" aria-hidden="true" />
-                  </Link>
-                </div>
-                {(() => {
-                  const totalFindings = (summary?.fatal ?? 0) + (summary?.beresiko ?? 0);
-                  const hasRevisionSignal = detail.review_status === 'needs_revision' || totalFindings > 0;
-                  const findingsList = (detail.results?.results ?? []).filter((r) => {
-                    const st = String(r.status || '').toUpperCase();
-                    return st === 'FATAL' || st === 'BERESIKO' || st === 'BERISIKO';
-                  });
-                  return (
-                    <>
-                      <div className="nb-preview-toolbar" role="tablist" aria-label="Document drawer view">
-                        <span
-                          aria-hidden="true"
-                          className={`nb-preview-pill${previewTab === 'analysis' ? ' is-analysis' : ''}`}
-                        />
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={previewTab === 'preview'}
-                          className={`nb-preview-tab${previewTab === 'preview' ? ' is-active' : ''}`}
-                          onClick={() => setPreviewTab('preview')}
+                          className="group nb-row-action-btn"
+                          onClick={() => {
+                            if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
+                              notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                              return;
+                            }
+                            setRenameTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
+                          }}
+                          title={t.nbRenameDoc}
+                          aria-label={fill(t.nbRenameDocAria, { filename: detail.filename })}
                         >
-                          <Eye size={13} aria-hidden="true" /> {t.nbPreviewLabel}
+                          <Pencil size={15} className="icon-pencil-flick" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={previewTab === 'analysis'}
-                          className={`nb-preview-tab${previewTab === 'analysis' ? ' is-active' : ''}`}
-                          onClick={() => setPreviewTab('analysis')}
+                          className="group nb-row-action-btn nb-row-action-btn--delete"
+                          onClick={() => {
+                            if (isTourDemoId(detail.id) || isTourDemoId(reportId)) {
+                              notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                              return;
+                            }
+                            setDeleteTarget({ id: detail.id, filename: detail.filename, company_name: detail.company_name, created_at: detail.created_at });
+                          }}
+                          title={t.nbDeleteDoc}
+                          aria-label={fill(t.nbDeleteDocAria, { filename: detail.filename })}
                         >
-                          {hasRevisionSignal && <span className="nb-tab-dot" aria-hidden="true" />}
-                          <span>{t.nbPreviewNote}</span>
-                          <span className={`nb-tab-badge${totalFindings > 0 ? ' is-warn' : ''}`}>
-                            {formatNumber(totalFindings)}
-                          </span>
+                          <Trash2 size={15} className="icon-trash-wiggle" aria-hidden="true" />
                         </button>
                       </div>
-                      {previewTab === 'analysis' ? (
-                        <div className="nb-analysis-preview">
-                          <div className="nb-analysis-score-row">
-                            <div>
-                              <span className="nb-kicker">{t.nbScore}</span>
-                              <strong>{formatNumber(Number(summary?.skor_kepatuhan ?? 0))}%</strong>
-                            </div>
-                            <div className="nb-analysis-counts">
-                              <span className="nb-risk-pill nb-risk-pill--rose">
-                                {formatNumber(summary?.fatal ?? 0)} Fatal
+                    </div>
+                    <div className="nb-selected">
+                      <div className="nb-selected-main">
+                        <span className={`nb-file-icon ${EXT_ACCENTS[fromExt] ?? 'slate'}`}><FileText size={18} aria-hidden="true" /></span>
+                        <span className="nb-selected-copy">
+                          <strong title={detail.filename}>{titleOf(detail.filename).replace(/_/g, '_\u200B')}</strong>
+                          <span>{summary?.jenis_dokumen ?? notebookName} · {extOf(detail.filename).toUpperCase() || 'FILE'}</span>
+                          <small className="nb-selected-meta">
+                            {summary?.pihak_pertama || summary?.pihak_kedua
+                              ? `${summary?.pihak_pertama || '—'} · ${summary?.pihak_kedua || '—'}`
+                              : `Analyzed ${formatDate(detail.created_at)}`}
+                          </small>
+                        </span>
+                      </div>
+                      <Link
+                        to={`/contracts/${detail.id}/workspace`}
+                        className="group btn-press-cue nb-btn nb-btn--dark nb-open-ws-btn"
+                        data-tour="nb-open-workspace"
+                      >
+                        <span>{t.homeOpenWorkspace}</span>
+                        <ArrowRight size={14} className="icon-arrow-right" aria-hidden="true" />
+                      </Link>
+                    </div>
+                    {(() => {
+                      const totalFindings = (summary?.fatal ?? 0) + (summary?.beresiko ?? 0);
+                      const hasRevisionSignal = detail.review_status === 'needs_revision' || totalFindings > 0;
+                      const findingsList = (detail.results?.results ?? []).filter((r) => {
+                        const st = String(r.status || '').toUpperCase();
+                        return st === 'FATAL' || st === 'BERESIKO' || st === 'BERISIKO';
+                      });
+                      return (
+                        <>
+                          <div className="nb-preview-toolbar" role="tablist" aria-label="Document drawer view">
+                            <span
+                              aria-hidden="true"
+                              className={`nb-preview-pill${previewTab === 'analysis' ? ' is-analysis' : ''}`}
+                            />
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={previewTab === 'preview'}
+                              className={`nb-preview-tab${previewTab === 'preview' ? ' is-active' : ''}`}
+                              onClick={() => setPreviewTab('preview')}
+                            >
+                              <Eye size={13} aria-hidden="true" /> {t.nbPreviewLabel}
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={previewTab === 'analysis'}
+                              className={`nb-preview-tab${previewTab === 'analysis' ? ' is-active' : ''}`}
+                              onClick={() => setPreviewTab('analysis')}
+                            >
+                              {hasRevisionSignal && <span className="nb-tab-dot" aria-hidden="true" />}
+                              <span>{t.nbPreviewNote}</span>
+                              <span className={`nb-tab-badge${totalFindings > 0 ? ' is-warn' : ''}`}>
+                                {formatNumber(totalFindings)}
                               </span>
-                              <span className="nb-risk-pill nb-risk-pill--amber">
-                                {formatNumber(summary?.beresiko ?? 0)} Beresiko
-                              </span>
-                              <span className="nb-risk-pill nb-risk-pill--emerald">
-                                {formatNumber(summary?.sesuai ?? 0)} Sesuai
-                              </span>
-                            </div>
+                            </button>
                           </div>
-                          {summary?.pokok_perjanjian && (
-                            <p className="nb-analysis-summary-text">{summary.pokok_perjanjian}</p>
-                          )}
-                          {findingsList.length > 0 ? (
-                            <div className="nb-analysis-findings">
-                              <span className="nb-kicker">Flagged clauses ({formatNumber(findingsList.length)})</span>
-                              <ul>
-                                {findingsList.slice(0, 4).map((item, idx) => {
-                                  const isFatal = String(item.status || '').toUpperCase() === 'FATAL';
-                                  return (
-                                    <li key={`${item.pasal}-${idx}`}>
-                                      <span className={`nb-risk-pill ${isFatal ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
-                                        {isFatal ? 'FATAL' : 'RISK'}
-                                      </span>
-                                      <div>
-                                        <strong>{item.pasal || item.judul || `Clause ${idx + 1}`}</strong>
-                                        {item.judul && item.pasal ? <span>{item.judul}</span> : null}
-                                      </div>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
+                          {previewTab === 'analysis' ? (
+                            <div className="nb-analysis-preview">
+                              <div className="nb-analysis-score-row">
+                                <div>
+                                  <span className="nb-kicker">{t.nbScore}</span>
+                                  <strong>{formatNumber(Number(summary?.skor_kepatuhan ?? 0))}%</strong>
+                                </div>
+                                <div className="nb-analysis-counts">
+                                  <span className="nb-risk-pill nb-risk-pill--rose">
+                                    {formatNumber(summary?.fatal ?? 0)} Fatal
+                                  </span>
+                                  <span className="nb-risk-pill nb-risk-pill--amber">
+                                    {formatNumber(summary?.beresiko ?? 0)} Beresiko
+                                  </span>
+                                  <span className="nb-risk-pill nb-risk-pill--emerald">
+                                    {formatNumber(summary?.sesuai ?? 0)} Sesuai
+                                  </span>
+                                </div>
+                              </div>
+                              {summary?.pokok_perjanjian && (
+                                <p className="nb-analysis-summary-text">{summary.pokok_perjanjian}</p>
+                              )}
+                              {findingsList.length > 0 ? (
+                                <div className="nb-analysis-findings">
+                                  <span className="nb-kicker">Flagged clauses ({formatNumber(findingsList.length)})</span>
+                                  <ul>
+                                    {findingsList.slice(0, 4).map((item, idx) => {
+                                      const isFatal = String(item.status || '').toUpperCase() === 'FATAL';
+                                      return (
+                                        <li key={`${item.pasal}-${idx}`}>
+                                          <span className={`nb-risk-pill ${isFatal ? 'nb-risk-pill--rose' : 'nb-risk-pill--amber'}`}>
+                                            {isFatal ? 'FATAL' : 'RISK'}
+                                          </span>
+                                          <div>
+                                            <strong>{item.pasal || item.judul || `Clause ${idx + 1}`}</strong>
+                                            {item.judul && item.pasal ? <span>{item.judul}</span> : null}
+                                          </div>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              ) : (
+                                <p className="nb-analysis-clean">No fatal or risky clauses flagged in this document.</p>
+                              )}
                             </div>
+                          ) : srcPreview.state === 'ready' ? (
+                            srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
+                              <div className="nb-frame nb-frame--docx">
+                                <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} />
+                              </div>
+                            ) : srcPreview.url ? (
+                              <iframe
+                                className="nb-frame"
+                                src={srcPreview.url}
+                                title={`${t.nbPreviewLabel}: ${detail.filename}`}
+                              />
+                            ) : null
+                          ) : srcPreview.state === 'loading' ? (
+                            <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
                           ) : (
-                            <p className="nb-analysis-clean">No fatal or risky clauses flagged in this document.</p>
-                          )}
-                        </div>
-                      ) : srcPreview.state === 'ready' ? (
-                        srcPreview.fileType === 'docx' && srcPreview.rawBuffer ? (
-                          <div className="nb-frame nb-frame--docx">
-                            <DocxViewer data={srcPreview.rawBuffer} filename={detail.filename} />
-                          </div>
-                        ) : srcPreview.url ? (
-                          <iframe
-                            className="nb-frame"
-                            src={srcPreview.url}
-                            title={`${t.nbPreviewLabel}: ${detail.filename}`}
-                          />
-                        ) : null
-                      ) : srcPreview.state === 'loading' ? (
-                        <div className="nb-photo-loading"><LoadingOrb label={t.homeLoading} /></div>
-                      ) : (
-                        <div className="nb-paper">
-                          <div className="nb-paper-top"><span>LEGAL ANALYZER SOURCE</span><span>{extOf(detail.filename).toUpperCase() || 'FILE'}</span></div>
-                          <h3>{titleOf(detail.filename)}</h3>
-                          <div className="nb-rule" aria-hidden="true" />
-                          <p>{summary?.pokok_perjanjian || '—'}</p>
-                          {summary && (
-                            <div className="nb-grid">
-                              <div><span>{t.nbParties1}</span><strong title={summary.pihak_pertama}>{summary.pihak_pertama}</strong></div>
-                              <div><span>{t.nbParties2}</span><strong title={summary.pihak_kedua}>{summary.pihak_kedua}</strong></div>
-                              <div><span>{t.nbSector}</span><strong>{summary.sektor_bisnis}</strong></div>
-                              <div><span>{t.nbScore}</span><strong>{formatNumber(Number(summary.skor_kepatuhan ?? 0))}%</strong></div>
+                            <div className="nb-paper">
+                              <div className="nb-paper-top"><span>LEGAL ANALYZER SOURCE</span><span>{extOf(detail.filename).toUpperCase() || 'FILE'}</span></div>
+                              <h3>{titleOf(detail.filename)}</h3>
+                              <div className="nb-rule" aria-hidden="true" />
+                              <p>{summary?.pokok_perjanjian || '—'}</p>
+                              {summary && (
+                                <div className="nb-grid">
+                                  <div><span>{t.nbParties1}</span><strong title={summary.pihak_pertama}>{summary.pihak_pertama}</strong></div>
+                                  <div><span>{t.nbParties2}</span><strong title={summary.pihak_kedua}>{summary.pihak_kedua}</strong></div>
+                                  <div><span>{t.nbSector}</span><strong>{summary.sektor_bisnis}</strong></div>
+                                  <div><span>{t.nbScore}</span><strong>{formatNumber(Number(summary.skor_kepatuhan ?? 0))}%</strong></div>
+                                </div>
+                              )}
+                              <div className="nb-lines" aria-hidden="true"><span /><span /><span /><span /><span /></div>
+                              <div className="nb-page-number">01</div>
                             </div>
                           )}
-                          <div className="nb-lines" aria-hidden="true"><span /><span /><span /><span /><span /></div>
-                          <div className="nb-page-number">01</div>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-                <div className="nb-caption">
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  {srcPreview.state === 'ready' ? t.nbCaptionFile : t.nbPreviewCaption}
-                </div>
+                        </>
+                      );
+                    })()}
+                    <div className="nb-caption">
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      {srcPreview.state === 'ready' ? t.nbCaptionFile : t.nbPreviewCaption}
+                    </div>
                     {detail && (Array.isArray(detail.results?.missing_clauses) && detail.results.missing_clauses.length > 0) && (
                       <div style={{ marginTop: 12 }}>
                         <MissingClausesPanel

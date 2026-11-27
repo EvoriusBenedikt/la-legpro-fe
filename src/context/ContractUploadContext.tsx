@@ -1,20 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle, RefreshCw, X } from 'lucide-react';
 import api, { isHttpError, isAbortError } from '../services/api';
 import { getSettings, subscribeSettings } from '../settings';
 import { useStrings, msg, LocalizedError, type Msg } from '../i18n';
 import { apiErrorMsg } from '../apiErrors';
 import { ContractUploadContext, type UploadJob, type PartyChoice } from '../hooks/useContractUpload';
+import type { ToastKind } from '../components/notifications/types';
+import { useNotificationDeck } from '../hooks/useNotificationDeck';
+import { useInboxNotifications } from '../hooks/useInboxNotifications';
 import { MAX_JOBS, loadPersistedJobs, persistJobs, pruneByRetention } from '../uploadJobs';
 import { useJobStatus } from './JobStatusContext';
 import FloatingUploadInspector from '../components/FloatingUploadInspector';
-
-interface UploadToast {
-  id: number;
-  kind: 'info' | 'success' | 'error';
-  /* A Msg, not text: toasts re-render in the active language. */
-  message: Msg;
-}
+import { NotificationDeck } from '../components/notifications/NotificationDeck';
+import { MorphGhostLayer } from '../components/notifications/MorphGhostLayer';
 
 /* Lives above the router so contract-analysis uploads survive navigation:
    the modal only hands the file over, the provider runs the pipeline,
@@ -24,9 +21,16 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     pruneByRetention(loadPersistedJobs(), getSettings().jobRetentionDays)
   );
   const t = useStrings();
-  const [toasts, setToasts] = useState<UploadToast[]>([]);
+  const deck = useNotificationDeck(4);
+  const inbox = useInboxNotifications((notif) => {
+    deck.pushToast({
+      kind: notif.kind,
+      title: notif.title,
+      description: notif.description ?? undefined,
+      durationMs: notif.kind === 'error' ? 9000 : 5500,
+    });
+  });
   const listenersRef = useRef<Set<(job: UploadJob) => void>>(new Set());
-  const toastIdRef = useRef(0);
   const fileRefs = useRef<Map<string, { file: File; useOCR: boolean; notebookId?: string; party?: PartyChoice }>>(new Map());
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
 
@@ -66,21 +70,21 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  }, []);
-
-  const pushToast = useCallback((kind: UploadToast['kind'], message: Msg, ttl: number) => {
-    const id = ++toastIdRef.current;
-    setToasts(prev => [...prev, { id, kind, message }]);
-    window.setTimeout(() => dismissToast(id), ttl);
-  }, [dismissToast]);
+  const pushToast = useCallback((kind: ToastKind, message: Msg, ttl: number, anchorEl?: HTMLElement | null, description?: string) => {
+    deck.pushToast({
+      kind,
+      title: msg(t, message),
+      description,
+      durationMs: ttl,
+      anchorEl,
+    });
+  }, [deck, t]);
 
   /** Shared toast entry point for pages (delete/save/load failures) so the
       whole app speaks through one notification system. */
-  const notify = useCallback((kind: UploadToast['kind'], message: Msg | string, ttl?: number) => {
+  const notify = useCallback((kind: ToastKind, message: Msg | string, ttl?: number, anchorEl?: HTMLElement | null, description?: string) => {
     const msgObj: Msg = typeof message === 'string' ? { text: message } : message;
-    pushToast(kind, msgObj, ttl ?? (kind === 'error' ? 12000 : 6000));
+    pushToast(kind, msgObj, ttl ?? (kind === 'error' ? 12000 : 4500), anchorEl, description);
   }, [pushToast]);
 
   const subscribe = useCallback((listener: (job: UploadJob) => void) => {
@@ -136,7 +140,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const cleanupPendingReport = (savedReportId?: string) => {
     if (!savedReportId) return;
-    api.delete(`/api/compliance-history/${savedReportId}`).catch(() => {});
+    api.delete(`/api/compliance-history/${savedReportId}`).catch(() => { });
   };
 
   const handleJobFailure = (id: string, filename: string, err: unknown, savedReportId?: string) => {
@@ -493,6 +497,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           'Analisis selesai'
         );
         updateJob(id, 'completed');
+        pushToast('success', { key: 'ucDoneToast', params: { filename } }, 5000);
         listenersRef.current.forEach(listener => listener(doneJob));
       } catch (err) {
         abortControllersRef.current.delete(id);
@@ -615,6 +620,7 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         updateProgress(id, 100, 'Referensi siap digunakan');
         updateJob(id, 'completed');
+        pushToast('success', { key: 'nbRefUploadDoneToast', params: { filename: next.filename } }, 5000);
         onSuccess?.();
       } catch (err) {
         if (progressTimer) window.clearInterval(progressTimer);
@@ -645,24 +651,46 @@ export const UploadProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   return (
-    <ContractUploadContext.Provider value={{ jobs, startUpload, startBatchUpload, startReferenceUpload, retryJob, clearJobs, notify, subscribe }}>
+    <ContractUploadContext.Provider
+      value={{
+        jobs,
+        startUpload,
+        startBatchUpload,
+        startReferenceUpload,
+        retryJob,
+        clearJobs,
+        notify,
+        recentToasts: deck.recentToasts,
+        clearRecentToasts: deck.clearRecentToasts,
+        inboxNotifications: inbox.items,
+        inboxUnreadCount: inbox.unreadCount,
+        markInboxRead: inbox.markRead,
+        deleteInboxItem: inbox.deleteItem,
+        clearInbox: inbox.clearInbox,
+        approveAccessRequest: inbox.approveAccessRequest,
+        denyAccessRequest: inbox.denyAccessRequest,
+        registerNotificationAnchor: deck.registerAnchor,
+        subscribe,
+      }}
+    >
       {children}
       {/* Floating dockable pipeline inspector */}
       <FloatingUploadInspector />
-      {/* Single live region: the container announces insertions; per-toast
-          role="alert"/"status" would nest a second live region and make
-          every toast double-announce (critique minor, 2026-10-06). */}
-      <div className="upload-toast-container" aria-live="polite">
-        {toasts.map(toast => (
-          <div key={toast.id} className={`upload-toast upload-toast--${toast.kind}`}>
-            {toast.kind === 'success' ? <CheckCircle size={16} /> : toast.kind === 'error' ? <AlertTriangle size={16} /> : <RefreshCw size={16} className="animate-spin-slow" />}
-            <span>{msg(t, toast.message)}</span>
-            <button type="button" className="upload-toast-close" onClick={() => dismissToast(toast.id)} aria-label={t.notifClose}>
-              <X size={14} />
-            </button>
-          </div>
-        ))}
-      </div>
+      {/* Dedicated fixed overlay for WAAPI button-morph ghosts */}
+      <MorphGhostLayer ghosts={deck.ghosts} />
+      {/* Stacked / expandable notification deck */}
+      <NotificationDeck
+        state={deck.state}
+        deckListRef={deck.deckListRef}
+        onExpand={deck.expand}
+        onCollapse={deck.collapse}
+        onDismiss={deck.dismissToast}
+        onClearAll={deck.clearAll}
+        onHoverChange={deck.setHovered}
+        onFocusChange={deck.setFocused}
+        onScrollableActiveChange={deck.setScrollableActive}
+        onClearUnseenTop={() => deck.setHasUnseenTop(false)}
+      />
     </ContractUploadContext.Provider>
   );
 };

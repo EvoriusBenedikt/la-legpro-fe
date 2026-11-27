@@ -43,10 +43,17 @@ export default function LandingPage() {
   const handleDemoSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
-    if (!name.trim() || !company.trim()) {
+    const trimmedName = name.trim();
+    const trimmedCompany = company.trim();
+    if (!trimmedName || !trimmedCompany) {
       setFormError('lpFormRequired');
       return;
     }
+    const subject = encodeURIComponent(`Legal Analyzer Demo Request — ${trimmedCompany}`);
+    const body = encodeURIComponent(
+      `Name: ${trimmedName}\nCompany: ${trimmedCompany}\nTeam size: ${teamSize}`
+    );
+    window.location.href = `mailto:support@lintasarta.co.id?subject=${subject}&body=${body}`;
     setRequested(true);
   };
 
@@ -58,7 +65,7 @@ export default function LandingPage() {
   return (
     <div className="lp" ref={rootRef}>
       <header className="lp-nav"><div className="lp-inner lp-nav-row">
-        <Link to="/" className="lp-brand"><span className="lp-brand-mark"><Scale size={18} /></span>Legal Analyzer</Link>
+        <Link to="/" className="lp-brand"><img src="/LegalAnalyzerLogo.png" alt="" className="lp-brand-logo" />Legal Analyzer</Link>
         <nav className="lp-links"><a href="#capabilities">{nav('lpCapabilities')}</a><a href="#how">{nav('lpHow')}</a><a href="#results">{nav('lpResults')}</a><a href="#security">{nav('lpSecurity')}</a></nav>
         <div className="auths-lang lp-lang" role="group" aria-label={t.secLanguage}>
           <button type="button" className={`auths-lang-btn${locale === 'id' ? ' is-active' : ''}`} aria-pressed={locale === 'id'} aria-label={t.langIndonesian} onClick={() => setSetting('locale', 'id')}><FlagId /></button>
@@ -85,7 +92,7 @@ export default function LandingPage() {
 
       <section className="lp-section alt" id="demo"><div className="lp-inner lp-demo-grid"><div>{section(t.lpDemo, t.lpDemoTitle, t.lpDemoBody)}<div className="lp-tagrow"><span className="lp-tag">{t.lpDemoTagLive}</span><span className="lp-tag">{t.lpDemoTagCoverage}</span><span className="lp-tag">{t.lpDemoTagSecurity}</span></div></div><div className="lp-form lp-brackets lp-reveal">{requested ? <div className="lp-form-ok"><b>{t.lpRequestReceived}</b><br />{t.lpThankYou.replace('{name}', name.trim()).replace('{company}', company.trim())}</div> : <form onSubmit={handleDemoSubmit} style={{ display: 'contents' }}><div className="lp-field"><label htmlFor="lp-name">{t.lpFullName}</label><input id="lp-name" type="text" placeholder={t.lpNamePlaceholder} value={name} onChange={(event) => setName(event.target.value)} /></div><div className="lp-field"><label htmlFor="lp-company">{t.lpCompany}</label><input id="lp-company" type="text" placeholder={t.lpCompanyPlaceholder} value={company} onChange={(event) => setCompany(event.target.value)} /></div><div className="lp-field"><label htmlFor="lp-size">{t.lpTeamSize}</label><select id="lp-size" value={teamSize} onChange={(event) => setTeamSize(event.target.value)}>{TEAM_SIZES.map((size) => <option key={size} value={size}>{size} {t.lpPeople}</option>)}</select></div>{formError && <div className="lp-form-err">{t[formError]}</div>}<button type="submit" className="lp-btn lp-btn-primary" style={{ justifyContent: 'center' }}>{t.lpRequestDemo} <ArrowRight size={16} /></button></form>}</div></div></section>
 
-      <footer className="lp-footer"><div className="lp-inner lp-footer-row"><Link to="/" className="lp-brand" style={{ fontSize: '0.9rem' }}><span className="lp-brand-mark" style={{ width: 26, height: 26 }}><Scale size={14} /></span>Legal Analyzer</Link><span>{t.lpFooterTagline}</span><nav><a href="#capabilities">{t.lpCapabilities}</a><a href="#security">{t.lpSecurity}</a><a href="#demo">{t.lpDemo}</a><Link to="/login">{t.lpSignIn}</Link></nav></div></footer>
+      <footer className="lp-footer"><div className="lp-inner lp-footer-row"><Link to="/" className="lp-brand" style={{ fontSize: '0.9rem' }}><img src="/LegalAnalyzerLogo.png" alt="" className="lp-brand-logo" style={{ width: 24, height: 24 }} />Legal Analyzer</Link><span>{t.lpFooterTagline}</span><nav><a href="#capabilities">{t.lpCapabilities}</a><a href="#security">{t.lpSecurity}</a><a href="#demo">{t.lpDemo}</a><Link to="/login">{t.lpSignIn}</Link></nav></div></footer>
     </div>
   );
 }

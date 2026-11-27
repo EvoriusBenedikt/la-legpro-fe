@@ -577,11 +577,36 @@ const id = {
   notifFinished: 'Selesai',
   notifRemove: 'Hapus',
   notifNewCount: '{n} notifikasi baru',
+  notifDeckCollapse: 'Lipat',
+  notifDeckClearAll: 'Hapus semua',
+  notifDeckMore: '+{n} lainnya',
+  notifDeckNewTop: 'Notifikasi baru ↑',
+  notifDeckDismiss: 'Tutup notifikasi',
+  notifTabInbox: 'Kotak Masuk',
+  notifTabJobs: 'Aktivitas',
+  notifTabToasts: 'Riwayat Toast',
+  notifInboxEmpty: 'Belum ada notifikasi undangan atau akses.',
+  notifToastsEmpty: 'Belum ada riwayat toast di sesi ini.',
+  notifApprove: 'Setujui',
+  notifDeny: 'Tolak',
+  notifApprovedBadge: 'Disetujui',
+  notifDeniedBadge: 'Ditolak',
+  notifRequestDetail: 'Detail Permintaan Akses',
+  notifRequestReason: 'Alasan permintaan',
+  notifGrantRole: 'Berikan peran',
+  notifRoleEditor: 'Editor (Dapat mengedit)',
+  notifRoleViewer: 'Viewer (Hanya baca)',
+  notifReqAccessTitle: 'Minta Akses',
+  notifReqAccessPlaceholder: 'Jelaskan alasan Anda membutuhkan akses (min. 5 karakter)...',
+  notifReqAccessSubmit: 'Kirim Permintaan Akses',
+  notifReqAccessSent: 'Permintaan akses berhasil dikirim.',
 
   /* Contract upload jobs + toasts (ContractUploadContext) */
   ucRunning: 'Analisis "{filename}" berjalan di latar belakang.',
   ucRetrying: 'Analisis "{filename}" dicoba ulang di latar belakang.',
   ucDone: 'Analisis "{filename}" selesai — dokumen ditambahkan ke Kontrak.',
+  ucDoneToast: 'Unggahan & analisis "{filename}" selesai.',
+  nbRefUploadDoneToast: 'Dokumen referensi "{filename}" selesai diindeks.',
   ucFailed: 'Analisis "{filename}" gagal: {reason}',
   ucFileGone: 'Berkas "{filename}" tidak lagi tersedia di sesi ini — unggah ulang dokumen untuk mencoba lagi.',
   ucFileGoneName: 'dokumen',
@@ -1351,6 +1376,7 @@ const id = {
      mobile dock + empty-state now mint an EMPTY workspace (POST
      /compliance-history/notebooks) and navigate into it. */
   homeCtaNewWorkspace: 'Workspace Baru',
+  homeCtaWorkspaceCreated: 'Workspace dibuat',
   homeNewWsName: 'Workspace baru',
   homeCreating: 'Membuat...',
   homeCreateErr: 'Gagal membuat ruang kerja.',
@@ -2350,6 +2376,17 @@ const id = {
   tourAcctPrefsBody: 'Buka tab Preferensi untuk mengatur tema, bahasa antarmuka, bahasa hukum utama, dan bisukan notifikasi.',
   tourAcctSecurityTitle: 'Kata sandi & keluar semua perangkat',
   tourAcctSecurityBody: 'Buka tab Keamanan untuk mengganti kata sandi atau mencabut sesi aktif di seluruh perangkat.',
+  ssoMissingCode: 'Kode pertukaran SSO tidak ditemukan. Silakan masuk kembali.',
+  ssoInvalidResponse: 'Respons SSO dari server tidak valid.',
+  ssoFailedDefault: 'Masuk SSO gagal atau kedaluwarsa. Silakan coba lagi.',
+  ssoFailedTitle: 'Masuk SSO Gagal',
+  ssoBackToLogin: 'Kembali ke Halaman Masuk',
+  ssoCompleting: 'Menyelesaikan Single Sign-On...',
+  ssoPreparing: 'Memverifikasi identitas organisasi dan menyiapkan ruang kerja Anda.',
+  acctActLogin: 'Masuk ke ruang kerja',
+  acctActProfileUpdate: 'Memperbarui detail profil',
+  acctActPasswordChange: 'Mengubah kata sandi akun',
+  acctActLogoutAll: 'Mencabut semua sesi aktif',
 } as const;
 
 export type StringKey = keyof typeof id;
@@ -2854,10 +2891,35 @@ const en: Record<StringKey, string> = {
   notifFinished: 'Finished',
   notifRemove: 'Remove',
   notifNewCount: '{n} new notifications',
+  notifDeckCollapse: 'Collapse',
+  notifDeckClearAll: 'Clear all',
+  notifDeckMore: '+{n} more',
+  notifDeckNewTop: 'New notification ↑',
+  notifDeckDismiss: 'Dismiss notification',
+  notifTabInbox: 'Inbox',
+  notifTabJobs: 'Jobs',
+  notifTabToasts: 'Toasts',
+  notifInboxEmpty: 'No invites or access notifications yet.',
+  notifToastsEmpty: 'No recent toast history in this session.',
+  notifApprove: 'Approve',
+  notifDeny: 'Deny',
+  notifApprovedBadge: 'Approved',
+  notifDeniedBadge: 'Denied',
+  notifRequestDetail: 'Access Request Details',
+  notifRequestReason: 'Request reason',
+  notifGrantRole: 'Grant role',
+  notifRoleEditor: 'Editor (Can edit)',
+  notifRoleViewer: 'Viewer (Read-only)',
+  notifReqAccessTitle: 'Request Access',
+  notifReqAccessPlaceholder: 'Explain why you need access (min. 5 characters)...',
+  notifReqAccessSubmit: 'Submit Access Request',
+  notifReqAccessSent: 'Access request sent.',
 
   ucRunning: 'Analysis of "{filename}" is running in the background.',
   ucRetrying: 'Analysis of "{filename}" is being retried in the background.',
   ucDone: 'Analysis of "{filename}" finished. The document was added to Contracts.',
+  ucDoneToast: 'Upload & analysis of "{filename}" completed.',
+  nbRefUploadDoneToast: 'Reference document "{filename}" indexed and ready.',
   ucFailed: 'Analysis of "{filename}" failed: {reason}',
   ucFileGone: 'The file "{filename}" is no longer available in this session. Upload the document again to retry.',
   ucFileGoneName: 'document',
@@ -3620,6 +3682,7 @@ const en: Record<StringKey, string> = {
      the keys above — the hero CTA + mobile dock + empty-state mint an EMPTY
      workspace and navigate into it. */
   homeCtaNewWorkspace: 'New workspace',
+  homeCtaWorkspaceCreated: 'Workspace created',
   homeNewWsName: 'Untitled workspace',
   homeCreating: 'Creating...',
   homeCreateErr: 'Failed to create the workspace.',
@@ -4615,6 +4678,17 @@ const en: Record<StringKey, string> = {
   tourAcctPrefsBody: 'Open Preferences to adjust theme, UI language, governing contract language, and muted alerts.',
   tourAcctSecurityTitle: 'Password & sign out everywhere',
   tourAcctSecurityBody: 'Open the Security tab to change your password or revoke active sessions across all devices.',
+  ssoMissingCode: 'Missing SSO exchange code. Please sign in again.',
+  ssoInvalidResponse: 'Invalid SSO response from server.',
+  ssoFailedDefault: 'SSO sign-in failed or expired. Please try again.',
+  ssoFailedTitle: 'SSO Sign-In Failed',
+  ssoBackToLogin: 'Back to Sign In',
+  ssoCompleting: 'Completing Single Sign-On...',
+  ssoPreparing: 'Verifying your organization identity and preparing your workspace.',
+  acctActLogin: 'Signed in to workspace',
+  acctActProfileUpdate: 'Updated profile details',
+  acctActPasswordChange: 'Changed account password',
+  acctActLogoutAll: 'Revoked all active sessions',
 };
 
 export const STRINGS: Record<Locale, Record<StringKey, string>> = { id, en };
@@ -4650,6 +4724,99 @@ export const GREETING_POOLS: Record<Locale, string[]> = {
     'Welcome back! {offer}',
     '{time}! Which document or rule would you like to review?',
     'Hello — gemma at your service. What may I look up for you?',
+  ],
+};
+
+export interface HeroPair {
+  title1: string;
+  titleEm: string;
+  body: string;
+}
+
+export const PENGGUNA_HERO_POOLS: Record<Locale, readonly HeroPair[]> = {
+  id: [
+    {
+      title1: 'Tinjau perjanjian dengan',
+      titleEm: 'kejelasan penuh.',
+      body: 'Ruang kerja terpadu untuk kontrak, klausul, analisis kepatuhan, dan keterkaitan regulasi Anda.',
+    },
+    {
+      title1: 'Telusuri regulasi dengan',
+      titleEm: 'presisi seketika.',
+      body: 'Cari rujukan pasal lintas ribuan halaman peraturan OJK, undang-undang, dan kebijakan internal dalam hitungan detik.',
+    },
+    {
+      title1: 'Verifikasi kepatuhan tanpa',
+      titleEm: 'ruang keraguan.',
+      body: 'Uji setiap klausul terhadap regulasi aktif dan standar internal dengan ketertelusuran pasal yang dapat diaudit.',
+    },
+    {
+      title1: 'Landaskan setiap kontrak pada',
+      titleEm: 'hukum terverifikasi.',
+      body: 'Jangkarkan peninjauan kontrak Anda pada naskah regulasi resmi, pedoman otoritas, dan preseden yang berlaku.',
+    },
+    {
+      title1: 'Tata seluruh regulasi secara',
+      titleEm: 'terstruktur dan rapi.',
+      body: 'Kelola kerangka hukum, taksonomi dokumen, dan kebijakan internal dalam satu arsip kepatuhan terpusat.',
+    },
+    {
+      title1: 'Ubah pasal kompleks menjadi',
+      titleEm: 'jawaban terukur.',
+      body: 'Rangkum regulasi padat dan dokumen referensi menjadi opini hukum siap rujuk dengan sitasi pasal.',
+    },
+    {
+      title1: 'Kelola kebijakan hukum dengan',
+      titleEm: 'keyakinan penuh.',
+      body: 'Pastikan peraturan yang berlaku, pedoman internal, dan daftar uji audit selalu selaras dan mudah diakses.',
+    },
+    {
+      title1: 'Hubungkan aturan hukum ke',
+      titleEm: 'setiap peninjauan.',
+      body: 'Tautkan perjanjian aktif Anda secara langsung ke peraturan, klausul, dan tolok ukur kepatuhan yang mengaturnya.',
+    },
+  ],
+  en: [
+    {
+      title1: 'Review agreements with',
+      titleEm: 'complete clarity.',
+      body: 'A unified workspace for contracts, clauses, compliance analysis, and regulatory traceability.',
+    },
+    {
+      title1: 'Search regulations with',
+      titleEm: 'instant precision.',
+      body: 'Locate article references across thousands of pages of OJK rules, statutes, and internal policies in seconds.',
+    },
+    {
+      title1: 'Verify compliance without',
+      titleEm: 'a shred of doubt.',
+      body: 'Test every clause against active regulations and internal standards with auditable article traceability.',
+    },
+    {
+      title1: 'Ground every contract in',
+      titleEm: 'verified law.',
+      body: 'Anchor your contract reviews in official regulatory texts, authority guidelines, and applicable precedents.',
+    },
+    {
+      title1: 'Organize regulations with',
+      titleEm: 'clear structure.',
+      body: 'Manage legal frameworks, document taxonomy, and internal policies in one centralized compliance archive.',
+    },
+    {
+      title1: 'Turn dense articles into',
+      titleEm: 'measured answers.',
+      body: 'Distill complex regulations and reference documents into citation-backed legal opinions.',
+    },
+    {
+      title1: 'Govern legal policy with',
+      titleEm: 'full confidence.',
+      body: 'Keep active regulations, internal guidelines, and audit checklists aligned and immediately accessible.',
+    },
+    {
+      title1: 'Connect legal rules to',
+      titleEm: 'every review.',
+      body: 'Link your active agreements directly to the regulations, clauses, and compliance benchmarks that govern them.',
+    },
   ],
 };
 

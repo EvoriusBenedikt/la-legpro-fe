@@ -380,6 +380,63 @@ export default function ComplianceResultsViewer({
   const [termExpanded, setTermExpanded] = useState(true);
   const [playbookResults, setPlaybookResults] = useState<PlaybookClauseResult[]>([]);
   const [expandedPlaybookKeys, setExpandedPlaybookKeys] = useState<Set<string>>(() => new Set());
+  const [cpRisk, setCpRisk] = useState<{
+    overall_status: 'clear' | 'flagged' | 'partial_error' | 'pending';
+    muted_rescreen: boolean;
+    entities: Array<{
+      entity_id: string;
+      raw_name: string;
+      canonical_name: string;
+      last_screened_at: string | null;
+      sources: Array<{
+        source: string;
+        status: string;
+        match_confidence: string;
+        severity: string;
+        record_summary: { count?: number; hits?: Array<Record<string, string>>; error?: string };
+        source_url: string;
+      }>;
+    }>;
+  } | null>(null);
+  const [cpRechecking, setCpRechecking] = useState(false);
+
+  useEffect(() => {
+    if (!reportId) {
+      setCpRisk(null);
+      return;
+    }
+    let cancelled = false;
+    api.get(`/api/workspaces/${encodeURIComponent(reportId)}/counterparty-risk`)
+      .then((res) => {
+        if (!cancelled) setCpRisk(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) setCpRisk(null);
+      });
+    return () => { cancelled = true; };
+  }, [reportId]);
+
+  const handleCpRecheck = async () => {
+    if (!reportId || cpRechecking) return;
+    setCpRechecking(true);
+    try {
+      const res = await api.post(`/api/workspaces/${encodeURIComponent(reportId)}/counterparty-risk/recheck`);
+      setCpRisk(res.data);
+    } finally {
+      setCpRechecking(false);
+    }
+  };
+
+  const handleCpToggleMute = async () => {
+    if (!reportId || !cpRisk) return;
+    const nextMuted = !cpRisk.muted_rescreen;
+    try {
+      await api.patch(`/api/workspaces/${encodeURIComponent(reportId)}/counterparty-risk/mute`, { muted: nextMuted });
+      setCpRisk({ ...cpRisk, muted_rescreen: nextMuted });
+    } catch {
+      // ignore transient mute failure
+    }
+  };
 
   useEffect(() => {
     if (!reportId) {
@@ -651,6 +708,83 @@ export default function ComplianceResultsViewer({
             <p className="compliance-summary-parties" style={{ fontSize: '1.05rem', marginTop: '6px' }}>
               <strong>{summary.pihak_pertama}</strong> <span style={{ color: 'var(--text-secondary)', margin: '0 6px' }}>&harr;</span> <strong>{summary.pihak_kedua}</strong>
             </p>
+
+            {reportId && cpRisk && cpRisk.entities.length > 0 && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  border: cpRisk.overall_status === 'flagged'
+                    ? '1px solid rgba(220, 38, 38, 0.35)'
+                    : cpRisk.overall_status === 'partial_error'
+                      ? '1px solid rgba(217, 119, 6, 0.35)'
+                      : '1px solid var(--border-color)',
+                  background: cpRisk.overall_status === 'flagged'
+                    ? 'rgba(220, 38, 38, 0.06)'
+                    : cpRisk.overall_status === 'partial_error'
+                      ? 'rgba(217, 119, 6, 0.06)'
+                      : 'var(--bg-element)',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                    {cpRisk.overall_status === 'flagged' ? (
+                      <AlertTriangle size={14} style={{ color: '#dc2626' }} />
+                    ) : cpRisk.overall_status === 'partial_error' ? (
+                      <AlertCircle size={14} style={{ color: '#d97706' }} />
+                    ) : (
+                      <ShieldCheck size={14} style={{ color: '#059669' }} />
+                    )}
+                    <span>
+                      {cpRisk.overall_status === 'flagged'
+                        ? 'Counterparty Risk Flagged'
+                        : cpRisk.overall_status === 'partial_error'
+                          ? 'Counterparty Check Partial (Portal Timeout)'
+                          : 'Counterparty Screening Clear'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                    <button
+                      type="button"
+                      onClick={() => void handleCpRecheck()}
+                      disabled={cpRechecking}
+                      style={{ border: 'none', background: 'transparent', color: 'var(--accent-color)', fontWeight: 600, fontSize: '0.76rem', cursor: 'pointer', padding: 0 }}
+                    >
+                      {cpRechecking ? 'Checking...' : 'Re-check now'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCpToggleMute()}
+                      style={{ border: 'none', background: 'transparent', color: 'var(--text-secondary)', fontSize: '0.76rem', cursor: 'pointer', padding: 0 }}
+                    >
+                      {cpRisk.muted_rescreen ? 'Unmute weekly alerts' : 'Mute weekly alerts'}
+                    </button>
+                  </div>
+                </div>
+                {cpRisk.overall_status === 'flagged' && (
+                  <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {cpRisk.entities.flatMap((ent) =>
+                      ent.sources
+                        .filter((s) => s.status === 'flagged')
+                        .map((s) => (
+                          <div key={`${ent.entity_id}-${s.source}`} style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-primary)' }}>
+                            <span>
+                              <strong>{ent.raw_name}</strong> — {s.source === 'inaproc_blacklist' ? 'INAPROC Daftar Hitam' : 'Direktori Putusan MA'} ({s.record_summary?.count ?? 1} match)
+                            </span>
+                            {s.source_url && (
+                              <a href={s.source_url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-color)', textDecoration: 'underline' }}>
+                                View source
+                              </a>
+                            )}
+                          </div>
+                        ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {summary.pokok_perjanjian && (
               <p className="compliance-summary-subject" style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: '2px', fontStyle: 'italic', display: 'flex', alignItems: 'center', gap: '6px' }}>

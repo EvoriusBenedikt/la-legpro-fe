@@ -1,0 +1,228 @@
+/* Pen Redraw (`pen-redraw`) icon morph: Plus (+) <-> Checkmark (✓) */
+.pen-redraw-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.pen-redraw-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pen-redraw-stroke {
+  stroke-dasharray: 1;
+}
+
+/* Initial idle state (before first activation): Plus visible, Checkmark hidden, no animation */
+.pen-redraw-stage[data-active="false"][data-interacted="false"] .pen-redraw-svg--plus {
+  opacity: 1;
+}
+
+.pen-redraw-stage[data-active="false"][data-interacted="false"] .pen-redraw-stroke--out-1,
+.pen-redraw-stage[data-active="false"][data-interacted="false"] .pen-redraw-stroke--out-2 {
+  stroke-dashoffset: 0;
+}
+
+.pen-redraw-stage[data-active="false"][data-interacted="false"] .pen-redraw-svg--check {
+  opacity: 0;
+}
+
+.pen-redraw-stage[data-active="false"][data-interacted="false"] .pen-redraw-stroke--in-1 {
+  stroke-dashoffset: 1;
+}
+
+.pen-redraw-tip-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  transform: scale(calc(var(--pen-size, 17) / 24));
+  transform-origin: top left;
+  pointer-events: none;
+}
+
+.pen-redraw-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 8px 2px rgba(255, 255, 255, 0.95);
+  offset-distance: 0%;
+  opacity: 0;
+}
+
+.pen-redraw-tip--check {
+  offset-path: path("M4 12.5l5.25 5.25L20 7");
+}
+
+.pen-redraw-tip--plus-1 {
+  offset-path: path("M5 12h14");
+}
+
+.pen-redraw-tip--plus-2 {
+  offset-path: path("M12 5v14");
+}
+
+@keyframes penRedrawErase {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  99% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+
+@keyframes penRedrawDraw {
+  0% {
+    stroke-dashoffset: 1;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.85));
+  }
+  80% {
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.85));
+  }
+  100% {
+    stroke-dashoffset: 0;
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+  }
+}
+
+@keyframes penRedrawTipTrack {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+/* Forward (Plus -> Checkmark): Phase 1 (150ms erase) + Phase 2 (260ms redraw) = 410ms */
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--out-1 {
+  animation: penRedrawErase 120ms cubic-bezier(0.4, 0, 0.2, 1) 0ms forwards;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--out-2 {
+  animation: penRedrawErase 120ms cubic-bezier(0.4, 0, 0.2, 1) 30ms forwards;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="true"] .pen-redraw-svg--check {
+  opacity: 1;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--in-1 {
+  animation: penRedrawDraw 260ms cubic-bezier(0.4, 0, 0.2, 1) 150ms both;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="true"] .pen-redraw-tip--check {
+  animation: penRedrawTipTrack 260ms cubic-bezier(0.4, 0, 0.2, 1) 150ms both;
+}
+
+/* Reverse (Checkmark -> Plus): Phase 1 (150ms erase) + Phase 2 (260ms staggered redraw) = 410ms */
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--in-1 {
+  animation: penRedrawErase 150ms cubic-bezier(0.4, 0, 0.2, 1) 0ms forwards;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-svg--plus {
+  opacity: 1;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-1 {
+  animation: penRedrawDraw 220ms cubic-bezier(0.4, 0, 0.2, 1) 150ms both;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-2 {
+  animation: penRedrawDraw 220ms cubic-bezier(0.4, 0, 0.2, 1) 190ms both;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-tip--plus-1 {
+  animation: penRedrawTipTrack 220ms cubic-bezier(0.4, 0, 0.2, 1) 150ms both;
+}
+
+:root:not([data-reduce-motion="true"]) .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-tip--plus-2 {
+  animation: penRedrawTipTrack 220ms cubic-bezier(0.4, 0, 0.2, 1) 190ms both;
+}
+
+/* Reduced motion: calm 120ms opacity crossfade */
+:root[data-reduce-motion="true"] .pen-redraw-svg {
+  transition: opacity 120ms ease;
+}
+
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="true"] .pen-redraw-svg--plus,
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-svg--check {
+  opacity: 0;
+}
+
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="true"] .pen-redraw-svg--check,
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-svg--plus {
+  opacity: 1;
+}
+
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--in-1,
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-1,
+:root[data-reduce-motion="true"] .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-2 {
+  stroke-dashoffset: 0;
+}
+
+:root[data-reduce-motion="true"] .pen-redraw-tip {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pen-redraw-svg {
+    transition: opacity 120ms ease;
+  }
+
+  .pen-redraw-stage[data-active="true"] .pen-redraw-svg--plus,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-svg--check {
+    opacity: 0;
+  }
+
+  .pen-redraw-stage[data-active="true"] .pen-redraw-svg--check,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-svg--plus {
+    opacity: 1;
+  }
+
+  .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--out-1,
+  .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--out-2,
+  .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--in-1,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-1,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-2,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--in-1 {
+    animation: none;
+  }
+
+  .pen-redraw-stage[data-active="true"] .pen-redraw-stroke--in-1,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-1,
+  .pen-redraw-stage[data-active="false"][data-interacted="true"] .pen-redraw-stroke--out-2 {
+    stroke-dashoffset: 0;
+  }
+
+  .pen-redraw-tip {
+    display: none;
+    animation: none;
+  }
+}

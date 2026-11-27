@@ -19,7 +19,7 @@ export default function PenggunaOpinion() {
   return (
     <PenggunaShell
       footer={false}
-      crumbs={[{ label: t.navHome, to: '/home' }, { label: 'Legal Opinion' }]}
+      crumbs={[{ label: t.navHome, to: '/home' }, { label: t.navOpinion }]}
     >
       <main className="po-main">
         {/* Default ('global') scope: keeps the original per-account history

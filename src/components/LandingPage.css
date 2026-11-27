@@ -73,6 +73,7 @@
 .lp-nav-row { display: flex; align-items: center; gap: 20px; height: 64px; }
 .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.02em; color: var(--lp-navy); text-decoration: none; font-size: 1.02rem; white-space: nowrap; }
 .lp-brand-mark { width: 32px; height: 32px; border-radius: 2px; background: var(--lp-navy); color: #fff; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.lp-brand-logo { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; }
 .lp-links { display: flex; gap: 22px; margin-left: 8px; flex: 1; }
 .lp-links a {
   color: var(--lp-muted);

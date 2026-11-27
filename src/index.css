@@ -29,7 +29,7 @@
    never tab-reachable, and a 2px ring around the entire content area
    would be noise — the caret position is self-evident at the top of a
    fresh view. */
-:focus-visible:not(.chat-input):not(.main-content) {
+:focus-visible:not(.chat-input):not(.main-content):not(.main-content--pengguna) {
   outline: 2px solid var(--accent-color) !important;
   outline-offset: 2px;
 }
