@@ -492,7 +492,10 @@ export default function Auth() {
           <span className="auths-logo">
             <img src="/LegalAnalyzerLogo.png" alt="" />
           </span>
-          <span className="auths-wordmark">Legal Analyzer</span>
+          <span className="auths-wordmark la-wordmark">
+            <span className="la-wordmark-top">LEGAL</span>
+            <span className="la-wordmark-bottom">ANALYZER</span>
+          </span>
         </div>
 
         {/* Heading-area mode link (Wise grammar): the login/register flip

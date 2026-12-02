@@ -6,6 +6,7 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useStrings, fill, msg, statusLabel, type Dict, type Msg } from '../i18n';
 import { apiErrorMsg, mapApiDetail } from '../apiErrors';
 import LoadingOrb from './LoadingOrb';
+import DocxViewer from './DocxViewer';
 
 interface OutlineItem {
   type: 'bab' | 'pasal';
@@ -40,6 +41,11 @@ interface DocumentDrawerProps {
     sektor: string;
     status?: string;
     filename?: string;
+    uploadId?: string;
+    reportId?: string;
+    initialTab?: DrawerTab;
+    initialPage?: number;
+    highlightText?: string;
   } | null;
   onClose: () => void;
 }
@@ -74,6 +80,7 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [docxBuffer, setDocxBuffer] = useState<ArrayBuffer | null>(null);
   const [isPdfLoading, setIsPdfLoading] = useState(false);
   // PDF load failure gets an honest, user-visible state (bug_reports.md
   // 2026-10-07): the catch used to be console-only, leaving a bare
@@ -93,8 +100,10 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
   /* Roving-tabindex tablist: refs for the arrow-key focus moves. */
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Use /api/pdf/ route (not StaticFiles /pdfs/) so CORS headers are applied correctly
-  const pdfPath = doc?.filename
+  // Use /api/workspaces/.../references/.../file for workspace uploads, or /api/pdf/ for corpus docs
+  const pdfPath = doc?.uploadId && doc?.reportId
+    ? `/api/workspaces/${encodeURIComponent(doc.reportId)}/references/${encodeURIComponent(doc.uploadId)}/file`
+    : doc?.filename
     ? `/api/pdf/${encodeURIComponent(doc.filename)}`
     : null;
 
@@ -107,12 +116,18 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
     (async () => {
       setAnalysis(null);
       setAnalysisError(null);
-      setActiveTab('overview');
+      setActiveTab(doc.initialTab ?? 'overview');
       setIsAnalyzing(true);
       setPdfBlobUrl(null);
+      setDocxBuffer(null);
       setPdfError(null);
       setPasalData([]);
       setDeepError(null);
+
+      if (doc.uploadId) {
+        setIsAnalyzing(false);
+        return;
+      }
 
       await api.post('/api/analyze', {
         reg_id: doc.id ? String(doc.id) : null,
@@ -136,11 +151,11 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
         })
         .finally(() => setIsAnalyzing(false));
     })();
-  }, [doc?.id]);
+  }, [doc?.id, doc?.uploadId, doc?.initialPage, doc?.highlightText]);
 
-  // Effect 2: Fetch PDF as JSON (base64) then decode to blob - bypasses IDM completely
+  // Effect 2: Fetch PDF/DOCX as JSON (base64) then decode to blob/buffer - bypasses IDM completely
   useEffect(() => {
-    if (activeTab !== 'pdf' || !pdfPath || pdfBlobUrl) return;
+    if (activeTab !== 'pdf' || !pdfPath || pdfBlobUrl || docxBuffer) return;
 
     // Awaited IIFE (react-hooks/set-state-in-effect): spinner flip stays
     // synchronous; the fetch chain moves out of the direct call graph.
@@ -149,14 +164,19 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
       setPdfError(null);
       await api.get(pdfPath)
         .then(r => r.data)
-        .then(({ data }: { data: string }) => {
+        .then(({ data, format }: { data: string; format?: string }) => {
           const binary = atob(data);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) {
             bytes[i] = binary.charCodeAt(i);
           }
-          const blob = new Blob([bytes], { type: 'application/pdf' });
-          setPdfBlobUrl(URL.createObjectURL(blob));
+          if ((format || '').toLowerCase() === 'docx') {
+            setDocxBuffer(bytes.buffer);
+          } else {
+            const blob = new Blob([bytes], { type: 'application/pdf' });
+            const baseUrl = URL.createObjectURL(blob);
+            setPdfBlobUrl(doc?.initialPage ? `${baseUrl}#page=${doc.initialPage}` : baseUrl);
+          }
         })
         .catch(err => {
           console.error('PDF load error:', err);
@@ -399,6 +419,16 @@ export default function DocumentDrawer({ doc, onClose }: DocumentDrawerProps) {
                   <FileText size={48} style={{ color: 'var(--accent-color)', opacity: 0.7 }} />
                   <p>{t.drawerPdfLoading}</p>
                 </div>
+              ) : docxBuffer ? (
+                <DocxViewer
+                  data={docxBuffer}
+                  filename={doc?.judul || doc?.filename}
+                  targetHighlight={
+                    doc?.highlightText
+                      ? { text: doc.highlightText, title: doc.judul, timestamp: Date.now() }
+                      : null
+                  }
+                />
               ) : pdfBlobUrl ? (
                 <>
                   <iframe src={pdfBlobUrl} title={t.drawerPdfViewerTitle} className="pdf-object" />

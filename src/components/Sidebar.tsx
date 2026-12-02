@@ -66,9 +66,17 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
      content group survives when its parent matches (children all stay)
      or any child matches; the "more" group force-opens while searching
      so a hit can never hide inside a collapsed group. */
+  const itemLabel = (item: NavItem) => item.literalLabel || t[item.labelKey];
+
   const q = query.trim().toLowerCase();
   const matches = (item: NavItem) =>
-    !q || t[item.labelKey].toLowerCase().includes(q);
+    !q || itemLabel(item).toLowerCase().includes(q);
+
+  const totalNavItems =
+    model.primary.length +
+    (model.content ? 1 + model.content.children.length : 0) +
+    model.secondary.length;
+  const showSearch = totalNavItems >= 8;
 
   const primary = model.primary.filter(matches);
   let content = model.content;
@@ -126,8 +134,9 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
     const Icon = item.icon;
     const own = isActive(item);
     const active = own || inheritActive;
-    const badge = item.badge === 'pending' ? counts.pending : null;
-    const label = t[item.labelKey];
+    const badgeVal = item.badge ? counts[item.badge] : null;
+    const badge = badgeVal !== null && badgeVal !== undefined ? badgeVal : null;
+    const label = itemLabel(item);
     return (
       <Link
         key={item.id}
@@ -159,7 +168,10 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
             <img src="/LegalAnalyzerLogo.png" alt="" className="sb-mark-logo" />
           </span>
           <span className="sb-brand">
-            <span className="sb-brand-name">Legal Analyzer</span>
+            <span className="sb-brand-name la-wordmark">
+              <span className="la-wordmark-top">LEGAL</span>
+              <span className="la-wordmark-bottom">ANALYZER</span>
+            </span>
             <span className="sb-brand-sub">Lintasarta Core</span>
           </span>
           <button
@@ -175,17 +187,19 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
           </button>
         </div>
 
-        <div className="sb-search">
-          <Search size={16} className="sb-search-icon" aria-hidden="true" />
-          <input
-            type="search"
-            className="sb-search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.sbSearchPlaceholder}
-            aria-label={t.sbSearchPlaceholder}
-          />
-        </div>
+        {showSearch && (
+          <div className="sb-search">
+            <Search size={16} className="sb-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              className="sb-search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.sbSearchPlaceholder}
+              aria-label={t.sbSearchPlaceholder}
+            />
+          </div>
+        )}
 
         <nav
           className="sb-scroll"
@@ -220,7 +234,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps = 
             </div>
           )}
 
-          {(!searching || secondary.length > 0) && (
+          {secondary.length > 0 && (!searching || secondary.length > 0) && (
             <div className="sb-group">
               <button
                 type="button"

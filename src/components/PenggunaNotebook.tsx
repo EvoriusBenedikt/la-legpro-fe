@@ -12,6 +12,7 @@ import LoadingOrb from './LoadingOrb';
 import DocxViewer from './DocxViewer';
 import ContractUploadModal from './ContractUploadModal';
 import InternalRefUploadModal from './InternalRefUploadModal';
+import ExportSummaryModal from './ExportSummaryModal';
 import { type ComplianceSummary, type ComplianceResult } from './ComplianceResultsViewer';
 import MissingClausesPanel, { type MissingClauseGap } from './MissingClausesPanel';
 import { useContractUpload } from '../hooks/useContractUpload';
@@ -168,6 +169,7 @@ export default function PenggunaNotebook() {
 
   const [compareSource, setCompareSource] = useState<NotebookDocItem | null>(null);
   const [compareTarget, setCompareTarget] = useState<NotebookDocItem | null>(null);
+  const [summaryTarget, setSummaryTarget] = useState<NotebookDocItem | null>(null);
   const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [compareData, setCompareData] = useState<{
@@ -1746,6 +1748,13 @@ export default function PenggunaNotebook() {
                                   }
                                   void handleExportReport(doc);
                                 }}
+                                onExportSummary={() => {
+                                  if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
+                                    notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
+                                    return;
+                                  }
+                                  setSummaryTarget(doc);
+                                }}
                                 onReanalyze={() => {
                                   if (isTourDemoId(doc.id) || isTourDemoId(reportId)) {
                                     notify('info', { key: 'tourDemoReadOnlyToast' }, 4000);
@@ -2389,6 +2398,15 @@ export default function PenggunaNotebook() {
             </div>
           </div>
         </div>
+      )}
+      {summaryTarget && reportId && (
+        <ExportSummaryModal
+          isOpen={!!summaryTarget}
+          onClose={() => setSummaryTarget(null)}
+          reportId={reportId}
+          docId={summaryTarget.id}
+          filename={summaryTarget.filename}
+        />
       )}
     </PenggunaShell>
   );

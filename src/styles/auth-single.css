@@ -27,8 +27,8 @@
 }
 
 .auths-logo {
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -39,8 +39,8 @@
 }
 
 .auths-logo img {
-  width: 24px;
-  height: 24px;
+  width: 34px;
+  height: 34px;
 }
 
 .auths-wordmark {
@@ -411,16 +411,16 @@
      dark-on-light by brand rule (never invert, bug_reports 2026-10-05)
      and would vanish bare on a dark page. */
   .auths-logo {
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
     background: none;
     border: 0;
     border-radius: 0;
   }
 
   .auths-logo img {
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
   }
 
   .auths-wordmark {

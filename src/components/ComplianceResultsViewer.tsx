@@ -26,6 +26,7 @@ import { useDateFormatters } from '../format';
 import { getExpiryInfo } from '../expiry';
 import { useStrings, fill, statusLabel } from '../i18n';
 import VerbatimLawDrawer from './VerbatimLawDrawer';
+import ExportSummaryModal from './ExportSummaryModal';
 
 function formatClauseDisplay(raw?: string): string {
   if (!raw) return '';
@@ -265,7 +266,8 @@ export interface ComplianceSummary {
   pihak_kedua: string;
   pokok_perjanjian: string;
   tanggal_berakhir?: string | null;
-  skor_kepatuhan: number;
+  skor_kepatuhan: number | null;
+  unverified?: boolean;
   sesuai: number;
   beresiko: number;
   fatal: number;
@@ -475,6 +477,7 @@ export default function ComplianceResultsViewer({
   const [verbatimTarget, setVerbatimTarget] = useState<{ reg: SupportingRegulation; citation?: string } | null>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
 
   const handleExportPdf = async () => {
     if (exportingPdf || !results) return;
@@ -646,7 +649,10 @@ export default function ComplianceResultsViewer({
   const allVisibleExpanded = filteredResults.length > 0 && filteredResults.every(r => expandedKeys.has(r.key));
 
   // Score & Ring calculation
-  const scoreNumber = summary?.skor_kepatuhan ?? (tallies.isUnregulated ? 100 : Math.round((tallies.sesuai / Math.max(tallies.regulatedCount, 1)) * 100));
+  const isUnverified = Boolean(summary?.unverified) || summary?.skor_kepatuhan === null || tallies.isUnregulated;
+  const scoreNumber = isUnverified
+    ? 0
+    : (summary?.skor_kepatuhan ?? Math.round((tallies.sesuai / Math.max(tallies.regulatedCount, 1)) * 100));
 
   // Commercial position score: -100 (all bad for us) .. +100 (all good).
   const positionScore = summary?.skor_posisi
@@ -663,6 +669,16 @@ export default function ComplianceResultsViewer({
       <div className="results-header">
         <h3>{fill(t.crTitle, { filename: filename || t.crDocFallback })}</h3>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          {reportId && (
+            <button
+              type="button"
+              className="compliance-action-btn"
+              onClick={() => setSummaryModalOpen(true)}
+            >
+              <FileText size={13} aria-hidden="true" />
+              <span>{isIndo ? 'Ringkasan PDF' : 'Export Summary PDF'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="compliance-action-btn"
@@ -675,6 +691,16 @@ export default function ComplianceResultsViewer({
           {headerActions}
         </div>
       </div>
+      {reportId && (
+        <ExportSummaryModal
+          isOpen={summaryModalOpen}
+          onClose={() => setSummaryModalOpen(false)}
+          reportId={reportId}
+          docId={reportId}
+          filename={filename || 'Contract'}
+          defaultLocale={locale}
+        />
+      )}
       {exportError && (
         <div role="alert" style={{ color: 'var(--danger-text, #b91c1c)', fontSize: '0.82rem', marginBottom: '10px' }}>
           {exportError}
@@ -686,8 +712,8 @@ export default function ComplianceResultsViewer({
         <div className="compliance-summary-card">
           <AuditScoreMeter
             targetScore={scoreNumber}
-            isUnregulated={tallies.isUnregulated}
-            label={tallies.isUnregulated ? (locale.startsWith('id') ? 'Bebas Konflik' : 'No Conflicts') : t.crScore}
+            isUnregulated={isUnverified}
+            label={isUnverified ? (locale.startsWith('id') ? 'Belum Terverifikasi' : 'Unverified') : t.crScore}
           />
 
           <div className="compliance-summary-info">

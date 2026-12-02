@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Moon, Search, Sun, X } from 'lucide-react';
 import NotificationDock from './NotificationDock';
@@ -79,6 +79,9 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
   const { user } = useAuth();
   const t = useStrings();
   const appearance = useAppearance();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const isSearchExpanded = Boolean(search && (searchOpen || search.value.length > 0));
   const displayLabel = (user?.display_name?.trim() || user?.username?.trim() || '?');
   const initials = user?.reviewer_initials?.trim()
     || displayLabel
@@ -94,7 +97,10 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
       <header className="ph-topbar">
         <Link className="ph-brand" to="/home" aria-label="Legal Analyzer">
           <img src="/LegalAnalyzerLogo.png" alt="" className="ph-brand-logo" />
-          <span className="ph-brand-name">Legal Analyzer</span>
+          <span className="ph-brand-name la-wordmark">
+            <span className="la-wordmark-top">LEGAL</span>
+            <span className="la-wordmark-bottom">ANALYZER</span>
+          </span>
         </Link>
         <span className="ph-topbar-divider" aria-hidden="true" />
         {crumbs && crumbs.length > 0 && (
@@ -123,20 +129,73 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
         )}
         <div className="ph-topbar-actions">
           {search && (
-            <label className="ph-search" data-tour="ph-search">
-              <Search size={15} aria-hidden="true" />
+            <div
+              className={`ph-search${isSearchExpanded ? ' ph-search--expanded' : ' ph-search--collapsed'}`}
+              data-tour="ph-search"
+              onClick={() => {
+                if (!isSearchExpanded) {
+                  setSearchOpen(true);
+                  window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                }
+              }}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !search.value) {
+                  setSearchOpen(false);
+                }
+              }}
+            >
+              <button
+                type="button"
+                className="ph-search-trigger"
+                aria-label={search.label}
+                aria-expanded={isSearchExpanded}
+                title={search.label}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isSearchExpanded) {
+                    setSearchOpen(true);
+                    window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                  } else {
+                    searchInputRef.current?.focus();
+                  }
+                }}
+              >
+                <Search size={17} aria-hidden="true" />
+              </button>
               <input
+                ref={searchInputRef}
+                className="ph-search-input"
                 value={search.value}
                 onChange={(event) => search.onChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    if (search.value) {
+                      search.onChange('');
+                    } else {
+                      setSearchOpen(false);
+                      searchInputRef.current?.blur();
+                    }
+                  }
+                }}
                 placeholder={search.label}
                 aria-label={search.label}
+                tabIndex={isSearchExpanded ? 0 : -1}
               />
               {search.value && (
-                <button type="button" className="ph-clear" onClick={() => search.onChange('')} aria-label={search.clearAria}>
+                <button
+                  type="button"
+                  className="ph-clear"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    search.onChange('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label={search.clearAria}
+                >
                   <X size={13} aria-hidden="true" />
                 </button>
               )}
-            </label>
+            </div>
           )}
           <button
             type="button"

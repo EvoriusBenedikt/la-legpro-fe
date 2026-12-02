@@ -11,6 +11,7 @@ import { useStrings } from './i18n';
 import { LEGACY_LOGIN } from './config';
 import { JobStatusProvider } from './context/JobStatusContext';
 import { UploadProvider } from './context/ContractUploadContext';
+import { AdminHeaderProvider } from './context/AdminHeaderContext';
 import TourProvider from './tour/TourProvider';
 import { useTour } from './tour/tourContext';
 import './index.css';
@@ -19,8 +20,14 @@ import './index.css';
 const LegalOpinion = React.lazy(() => import('./components/LegalOpinion'));
 const LegalRepository = React.lazy(() => import('./components/LegalRepository'));
 const ContractMonitor = React.lazy(() => import('./components/ContractMonitor'));
+const SopStudio = React.lazy(() => import('./components/SopStudio'));
+const PolicyAnalysis = React.lazy(() => import('./components/PolicyAnalysis'));
 const Account = React.lazy(() => import('./components/Account'));
-const AdminDashboard = React.lazy(() => import('./components/AdminDashboard'));
+const AdminLayout = React.lazy(() => import('./components/admin/AdminLayout'));
+const AdminOverviewPage = React.lazy(() => import('./components/admin/AdminOverviewPage'));
+const AdminUsersPage = React.lazy(() => import('./components/admin/AdminUsersPage'));
+const AdminAuditPage = React.lazy(() => import('./components/admin/AdminAuditPage'));
+const AdminTaxonomyPage = React.lazy(() => import('./components/admin/AdminTaxonomyPage'));
 const KnowledgeGraph = React.lazy(() => import('./components/KnowledgeGraph'));
 const SystemMonitoring = React.lazy(() => import('./components/SystemMonitoring'));
 const TaxonomyManager = React.lazy(() => import('./components/TaxonomyManager'));
@@ -160,6 +167,7 @@ function App() {
   return (
     <JobStatusProvider userId={user!.id}>
     <UploadProvider>
+    <AdminHeaderProvider>
     <TourProvider key={user!.id} mode="classic">
     <ShellTourRegistrar openSidebar={openSidebar} />
     <div className="layout-container dashboard-main">
@@ -223,11 +231,16 @@ function App() {
                     </>
                   )}
 
-                  {/* Admin Routes */}
+                  {/* Admin Routes (nested under AdminLayout) */}
                   {isITAdmin && (
                     <>
-                      <Route path="/admin" element={<AdminDashboard />} />
-                      <Route path="/taxonomy" element={<TaxonomyManager />} />
+                      <Route path="/admin" element={<AdminLayout />}>
+                        <Route index element={<AdminOverviewPage />} />
+                        <Route path="users" element={<AdminUsersPage />} />
+                        <Route path="audit" element={<AdminAuditPage />} />
+                        <Route path="taxonomy" element={<AdminTaxonomyPage />} />
+                      </Route>
+                      <Route path="/taxonomy" element={<Navigate to="/admin/taxonomy" replace />} />
                       <Route path="*" element={<Navigate to="/admin" replace />} />
                     </>
                   )}
@@ -235,8 +248,12 @@ function App() {
                   {/* Sekretaris Routes */}
                   {isSekretaris && (
                     <>
-                      <Route path="/admin" element={<AdminDashboard />} />
-                      <Route path="/taxonomy" element={<TaxonomyManager />} />
+                      <Route path="/admin" element={<AdminLayout />}>
+                        <Route index element={<AdminOverviewPage />} />
+                        <Route path="audit" element={<AdminAuditPage />} />
+                        <Route path="taxonomy" element={<AdminTaxonomyPage />} />
+                      </Route>
+                      <Route path="/taxonomy" element={<Navigate to="/admin/taxonomy" replace />} />
                       <Route path="/repository/scraping" element={<ScraperConfig />} />
                       {/* They also get access to regular routes below */}
                     </>
@@ -255,12 +272,19 @@ function App() {
                   {isDewa && (
                     <>
                       <Route path="/monitoring" element={<SystemMonitoring />} />
-                      <Route path="/admin" element={<AdminDashboard />} />
-                      <Route path="/taxonomy" element={<TaxonomyManager />} />
+                      <Route path="/admin" element={<AdminLayout />}>
+                        <Route index element={<AdminOverviewPage />} />
+                        <Route path="users" element={<AdminUsersPage />} />
+                        <Route path="audit" element={<AdminAuditPage />} />
+                        <Route path="taxonomy" element={<AdminTaxonomyPage />} />
+                      </Route>
+                      <Route path="/taxonomy" element={<Navigate to="/admin/taxonomy" replace />} />
                       <Route path="/repository/scraping" element={<ScraperConfig />} />
                       <Route path="/repository" element={<LegalRepository />} />
                       <Route path="/opinion" element={<LegalOpinion />} />
                       <Route path="/contracts" element={<ContractMonitor />} />
+                      <Route path="/sop-studio" element={<SopStudio />} />
+                      <Route path="/policy-analysis" element={<PolicyAnalysis />} />
                       <Route path="/graph" element={<KnowledgeGraph />} />
                       <Route path="*" element={<Navigate to="/admin" replace />} />
                     </>
@@ -276,6 +300,8 @@ function App() {
                       <Route path="/repository" element={<LegalRepository />} />
                       <Route path="/opinion" element={<LegalOpinion />} />
                       <Route path="/contracts" element={<ContractMonitor />} />
+                      <Route path="/sop-studio" element={<SopStudio />} />
+                      <Route path="/policy-analysis" element={<PolicyAnalysis />} />
                       <Route path="/graph" element={<KnowledgeGraph />} />
                       <Route path="*" element={<Navigate to={isPengguna ? "/home" : "/opinion"} replace />} />
                     </>
@@ -292,6 +318,7 @@ function App() {
       </div>
     </div>
     </TourProvider>
+    </AdminHeaderProvider>
     </UploadProvider>
     </JobStatusProvider>
   );

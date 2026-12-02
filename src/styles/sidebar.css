@@ -18,7 +18,10 @@
   border-right: 1px solid var(--sb-border);
   z-index: 100;
 }
-.sidebar--collapsed { width: var(--sidebar-rail); }
+
+.sidebar--collapsed {
+  width: var(--sidebar-rail);
+}
 
 /* Neutral focus ring inside the sidebar: the global a11y floor
    (index.css) paints the chancery accent, which would break the
@@ -37,16 +40,18 @@
   gap: 10px;
   padding: 16px 14px 8px;
 }
+
 .sidebar--collapsed .sb-header {
   flex-direction: column;
   gap: 12px;
   padding: 16px 0 8px;
 }
+
 .sb-mark {
   flex: 0 0 auto;
   box-sizing: border-box;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   padding: 2px;
   border-radius: 10px;
   background: var(--sb-mark-bg);
@@ -54,6 +59,7 @@
   align-items: center;
   justify-content: center;
 }
+
 /* Brand emblem (LegalAnalyzerLogo.png) — the one chromatic element in the
    monochrome sidebar. Bare in light (transparent plate); on a white plate
    in dark, because the PNG is dark-line art and is never inverted (same
@@ -64,8 +70,16 @@
   height: 100%;
   object-fit: contain;
 }
-.sb-brand { flex: 1; min-width: 0; }
-.sidebar--collapsed .sb-brand { display: none; }
+
+.sb-brand {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar--collapsed .sb-brand {
+  display: none;
+}
+
 .sb-brand-name {
   display: block;
   font-size: 13px;
@@ -76,6 +90,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .sb-brand-sub {
   display: block;
   font-size: 12px;
@@ -84,6 +99,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .sb-toggle {
   flex: 0 0 auto;
   width: 28px;
@@ -97,11 +113,22 @@
   justify-content: center;
   cursor: pointer;
 }
-.sb-toggle:hover { background: var(--sb-fill-hover); color: var(--sb-text); }
+
+.sb-toggle:hover {
+  background: var(--sb-fill-hover);
+  color: var(--sb-text);
+}
 
 /* ── search field ── */
-.sb-search { position: relative; margin: 8px 12px 12px; }
-.sidebar--collapsed .sb-search { display: none; }
+.sb-search {
+  position: relative;
+  margin: 8px 12px 12px;
+}
+
+.sidebar--collapsed .sb-search {
+  display: none;
+}
+
 .sb-search-icon {
   position: absolute;
   left: 10px;
@@ -110,8 +137,10 @@
   color: var(--sb-text-2);
   pointer-events: none;
 }
+
 .sb-search-input {
-  box-sizing: border-box; /* width:100% + padding + border (UA gives inputs border-box, but the house style states it explicitly) */
+  box-sizing: border-box;
+  /* width:100% + padding + border (UA gives inputs border-box, but the house style states it explicitly) */
   width: 100%;
   height: 36px;
   border: 1px solid var(--sb-border);
@@ -122,8 +151,14 @@
   font-size: 13px;
   padding: 0 10px 0 32px;
 }
-.sb-search-input::placeholder { color: var(--sb-text-2); }
-.sb-search-input:focus { border-color: var(--sb-text-2); }
+
+.sb-search-input::placeholder {
+  color: var(--sb-text-2);
+}
+
+.sb-search-input:focus {
+  border-color: var(--sb-text-2);
+}
 
 /* ── scroll region + rows ── */
 .sb-scroll {
@@ -133,8 +168,11 @@
   overflow-x: hidden;
   padding: 0 0 8px;
 }
+
 /* The collapsed rail lets tooltips paint outside the column. */
-.sidebar--collapsed .sb-scroll { overflow: visible; }
+.sidebar--collapsed .sb-scroll {
+  overflow: visible;
+}
 
 .sb-row {
   /* No global box-sizing reset exists in this project (see components.css
@@ -161,11 +199,25 @@
   text-decoration: none;
   cursor: pointer;
 }
-.sb-row:hover { background: var(--sb-fill-hover); color: var(--sb-text); }
+
+.sb-row:hover {
+  background: var(--sb-fill-hover);
+  color: var(--sb-text);
+}
+
 /* Active = filled pill + semibold label: the fill alone measured too weak
    to read as "you are here" (2026-10-11 emphasis pass). */
-.sb-row.sb-active { background: var(--sb-fill-active); color: var(--sb-text); font-weight: 600; }
-.sb-icon { flex: 0 0 auto; color: inherit; }
+.sb-row.sb-active {
+  background: var(--sb-fill-active);
+  color: var(--sb-text);
+  font-weight: 600;
+}
+
+.sb-icon {
+  flex: 0 0 auto;
+  color: inherit;
+}
+
 .sb-label {
   flex: 1;
   min-width: 0;
@@ -173,45 +225,66 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .sb-badge {
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
-  padding: 4px 6px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 9999px;
   background: var(--sb-badge-bg);
   color: var(--sb-badge-text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── groups ── */
-.sb-group { margin-top: 16px; }
-.sb-group:first-child { margin-top: 0; }
+.sb-group {
+  margin-top: 16px;
+}
+
+.sb-group:first-child {
+  margin-top: 0;
+}
+
 .sb-group-children {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-top: 4px;
 }
-.sb-group-btn[aria-expanded='false'] + .sb-group-children { display: none; }
+
+.sb-group-btn[aria-expanded='false']+.sb-group-children {
+  display: none;
+}
+
 .sb-group-btn .sb-chevron {
   flex: 0 0 auto;
   transform: rotate(-90deg);
   transition: transform 0.15s ease;
 }
-.sb-group-btn[aria-expanded='true'] .sb-chevron { transform: rotate(0deg); }
+
+.sb-group-btn[aria-expanded='true'] .sb-chevron {
+  transform: rotate(0deg);
+}
 
 /* Indented text-only child rows (content group). 42px lines the text
    up under the parent row's label (10px padding + 20px icon + 10px
    gap + 2px optical inset). */
-.sb-row--child { height: 36px; padding-left: 42px; font-size: 13px; }
+.sb-row--child {
+  height: 36px;
+  padding-left: 42px;
+  font-size: 13px;
+}
 
 /* Icon-bearing child rows (the "More" group: Taxonomy Manager, Account
    Settings). They keep their icon, so the 42px text-only indent would
    shove the icon under the parent label. Nest by 22px instead (10px base
    padding + 12px indent) so the row tucks under its parent while the icon
    + label still read as a child. */
-.sb-row--child:has(.sb-icon) { padding-left: 22px; }
+.sb-row--child:has(.sb-icon) {
+  padding-left: 22px;
+}
 
 /* ── collapsed rail ── */
 .sidebar--collapsed .sb-row {
@@ -219,6 +292,7 @@
   padding: 0;
   justify-content: center;
 }
+
 /* Labels stay in the DOM for screen readers, clipped visually. */
 .sidebar--collapsed .sb-label {
   position: absolute;
@@ -229,18 +303,32 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.sidebar--collapsed .sb-badge { display: none; }
+
+.sidebar--collapsed .sb-badge {
+  display: none;
+}
+
 /* The collapsible group flattens into plain rail icons; its header
    button (not a destination) disappears. Text-only content children
    have no icon to show and hide entirely. */
-.sidebar--collapsed .sb-group-btn { display: none; }
-.sidebar--collapsed .sb-group-children { margin-top: 0; }
-.sidebar--collapsed .sb-row--child { display: none; }
+.sidebar--collapsed .sb-group-btn {
+  display: none;
+}
+
+.sidebar--collapsed .sb-group-children {
+  margin-top: 0;
+}
+
+.sidebar--collapsed .sb-row--child {
+  display: none;
+}
+
 @media (min-width: 768px) {
+
   /* Desktop rail only: children stay reachable as icons even when the
      group was collapsed while expanded. (Mobile drawer restores the
      real group button and must respect its aria state.) */
-  .sidebar--collapsed .sb-group-btn[aria-expanded='false'] + .sb-group-children {
+  .sidebar--collapsed .sb-group-btn[aria-expanded='false']+.sb-group-children {
     display: flex;
   }
 }
@@ -264,8 +352,11 @@
   transition: opacity 0.12s ease;
   z-index: 300;
 }
+
 .sidebar--collapsed .sb-row:hover::after,
-.sidebar--collapsed .sb-row:focus-visible::after { opacity: 1; }
+.sidebar--collapsed .sb-row:focus-visible::after {
+  opacity: 1;
+}
 
 /* ── pinned footer ── */
 .sb-footer {
@@ -295,8 +386,10 @@
   padding: 16px;
   z-index: 600;
 }
+
 .help-window {
-  box-sizing: border-box; /* width + 16px padding + border (divs are content-box) */
+  box-sizing: border-box;
+  /* width + 16px padding + border (divs are content-box) */
   width: min(360px, 100%);
   background: var(--bg-card);
   backdrop-filter: blur(12px);
@@ -305,6 +398,7 @@
   padding: 16px;
   color: var(--text-primary);
 }
+
 .help-head {
   display: flex;
   align-items: center;
@@ -312,7 +406,13 @@
   gap: 8px;
   margin-bottom: 12px;
 }
-.help-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+
+.help-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .help-close {
   width: 28px;
   height: 28px;
@@ -325,7 +425,12 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.help-close:hover { background: var(--bg-element); color: var(--text-primary); }
+
+.help-close:hover {
+  background: var(--bg-element);
+  color: var(--text-primary);
+}
+
 .help-list {
   list-style: none;
   margin: 0 0 12px;
@@ -334,6 +439,7 @@
   flex-direction: column;
   gap: 8px;
 }
+
 .help-list li {
   display: flex;
   align-items: center;
@@ -341,6 +447,7 @@
   font-size: 13px;
   color: var(--text-secondary);
 }
+
 .help-list kbd {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -351,7 +458,12 @@
   background: var(--bg-element);
   color: var(--text-primary);
 }
-.help-version { margin: 0; font-size: 12px; color: var(--text-secondary); }
+
+.help-version {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 
 /* ── mobile (≤767px): off-canvas drawer, always the expanded look ── */
 @media (max-width: 767px) {
@@ -366,29 +478,62 @@
     transition: transform 0.25s ease;
     box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
   }
-  .sidebar.open { transform: translateX(0); }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
 
   /* Collapse is a desktop affordance; the drawer ignores it and
      restores every expanded-layout rule. */
-  .sidebar--collapsed .sb-header { flex-direction: row; padding: 16px 14px 8px; }
-  .sidebar--collapsed .sb-brand { display: block; }
-  .sidebar--collapsed .sb-search { display: block; }
-  .sidebar--collapsed .sb-scroll { overflow-y: auto; overflow-x: hidden; }
+  .sidebar--collapsed .sb-header {
+    flex-direction: row;
+    padding: 16px 14px 8px;
+  }
+
+  .sidebar--collapsed .sb-brand {
+    display: block;
+  }
+
+  .sidebar--collapsed .sb-search {
+    display: block;
+  }
+
+  .sidebar--collapsed .sb-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
   .sidebar--collapsed .sb-row {
     width: calc(100% - 24px);
     padding: 0 10px;
     justify-content: flex-start;
   }
-  .sidebar--collapsed .sb-label { position: static; width: auto; height: auto; clip: auto; }
-  .sidebar--collapsed .sb-badge { display: inline-block; }
-  .sidebar--collapsed .sb-group-btn { display: flex; }
+
+  .sidebar--collapsed .sb-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+  }
+
+  .sidebar--collapsed .sb-badge {
+    display: inline-block;
+  }
+
+  .sidebar--collapsed .sb-group-btn {
+    display: flex;
+  }
+
   .sidebar--collapsed .sb-row--child {
     display: flex;
     height: 36px;
     padding: 0 10px 0 42px;
     font-size: 13px;
   }
-  .sidebar--collapsed .sb-row::after { content: none; }
+
+  .sidebar--collapsed .sb-row::after {
+    content: none;
+  }
 }
 
 /* ── notification dock ─────────────────────────────────────────────────
@@ -430,16 +575,19 @@
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
 }
+
 .notif-panel-title {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-primary);
 }
+
 .notif-panel-actions {
   display: flex;
   align-items: center;
   gap: 4px;
 }
+
 .notif-clear-btn,
 .notif-close-btn {
   width: 24px;
@@ -454,6 +602,7 @@
   cursor: pointer;
   flex-shrink: 0;
 }
+
 .notif-clear-btn:hover,
 .notif-close-btn:hover {
   background: var(--bg-element);
@@ -461,9 +610,9 @@
 }
 
 /* Scrollable body */
-.notif-panel > .notif-section,
-.notif-panel > .notif-empty,
-.notif-panel > .notif-detail-view {
+.notif-panel>.notif-section,
+.notif-panel>.notif-empty,
+.notif-panel>.notif-detail-view {
   overflow-y: auto;
 }
 
@@ -553,6 +702,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .notif-tab-slider,
   .notif-tab-track {
     transition: none;
@@ -811,6 +961,7 @@
   font: inherit;
   font-size: 12px;
 }
+
 .notif-empty {
   padding: 24px 16px;
   font-size: 13px;
@@ -818,10 +969,14 @@
   text-align: center;
 }
 
-.notif-section { padding: 6px 0; }
-.notif-section + .notif-section {
+.notif-section {
+  padding: 6px 0;
+}
+
+.notif-section+.notif-section {
   border-top: 1px solid var(--border-color);
 }
+
 .notif-section-label {
   display: flex;
   align-items: center;
@@ -952,19 +1107,34 @@
   gap: 8px;
   padding: 7px 12px;
 }
-.notif-row:hover { background: var(--bg-element); }
+
+.notif-row:hover {
+  background: var(--bg-element);
+}
 
 .notif-icon {
   flex-shrink: 0;
   margin-top: 2px;
 }
-.notif-icon--ok   { color: var(--success); }
-.notif-icon--err  { color: var(--danger); }
+
+.notif-icon--ok {
+  color: var(--success);
+}
+
+.notif-icon--err {
+  color: var(--danger);
+}
+
 .notif-icon--spin {
   color: var(--text-secondary);
   animation: notif-spin 1.1s linear infinite;
 }
-@keyframes notif-spin { to { transform: rotate(360deg); } }
+
+@keyframes notif-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 
 .notif-text {
   flex: 1;
@@ -973,6 +1143,7 @@
   flex-direction: column;
   gap: 1px;
 }
+
 .notif-label {
   font-size: 13px;
   font-weight: 500;
@@ -981,6 +1152,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .notif-meta {
   font-size: 11px;
   color: var(--text-secondary);
@@ -1001,7 +1173,11 @@
   opacity: 0;
   transition: opacity 0.1s;
 }
-.notif-row:hover .notif-dismiss { opacity: 1; }
+
+.notif-row:hover .notif-dismiss {
+  opacity: 1;
+}
+
 .notif-dismiss:hover {
   background: var(--bg-element);
   color: var(--text-primary);

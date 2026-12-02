@@ -62,6 +62,7 @@ interface DocumentActionMenuProps {
   onStatusChange: (status: ReviewStatus) => void;
   onDownloadOriginal: () => void;
   onExportReport: () => void;
+  onExportSummary?: () => void;
   onReanalyze: () => void;
   onCompare: () => void;
   isMuted?: boolean;
@@ -75,6 +76,7 @@ export default function DocumentActionMenu({
   onStatusChange,
   onDownloadOriginal,
   onExportReport,
+  onExportSummary,
   onReanalyze,
   onCompare,
   isMuted = false,
@@ -343,6 +345,23 @@ export default function DocumentActionMenu({
             <span>Ekspor Laporan Audit (.pdf)</span>
           </div>
         </button>
+
+        {onExportSummary && (
+          <button
+            type="button"
+            className="win11-menu-item"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+              onExportSummary();
+            }}
+          >
+            <div className="win11-item-left">
+              <FileDown size={15} className="win11-item-icon text-sky-400" />
+              <span>Ekspor Ringkasan Eksekutif (.pdf)</span>
+            </div>
+          </button>
+        )}
 
         {/* Analisis Ulang Kepatuhan */}
         <button

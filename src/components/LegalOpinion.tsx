@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, useId } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Send, ChevronDown, ChevronLeft, ChevronRight, User, Search, Plus, Trash2, MoreHorizontal, Pencil, FileText, Link2, MessagesSquare, Copy, Check, RotateCw, Square, AlertCircle, ListChecks, CheckSquare, ArrowUpDown, Pin, Eraser, Paperclip, ShieldAlert, BarChart3, Languages, Sparkles } from 'lucide-react';
+import { Send, ChevronLeft, ChevronRight, User, Search, Plus, Trash2, MoreHorizontal, Pencil, FileText, MessagesSquare, Copy, Check, RotateCw, Square, AlertCircle, ListChecks, CheckSquare, ArrowUpDown, Pin, Eraser, Paperclip, ShieldAlert, BarChart3, Languages, Sparkles, BookOpen, ExternalLink, X } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import api, { isAbortError, isTimeoutError, isNetworkError, uploadAttachment, listAttachments, deleteAttachment, deleteConversationAttachments } from '../services/api';
@@ -20,9 +20,13 @@ import LoadingOrb from './LoadingOrb';
 import BotIdentity from './BotIdentity';
 import WorkBeam from './WorkBeam';
 import AgentPatchCard, { type AgentActionProposal, type AgentToolStep } from './AgentPatchCard';
+import AiFeedbackButtons from './AiFeedbackButtons';
 
 interface Source {
   id: string;
+  doc_id?: string | null;
+  upload_id?: string | null;
+  source_ref?: string | null;
   jenis: string;
   nomor: string;
   sektor: string;
@@ -33,6 +37,28 @@ interface Source {
       regulations entry (2026-10-08 critique remediation P2-5): enables the
       drawer's PDF tab from chat sources. Null/absent = no file on server. */
   filename?: string | null;
+  pasal_number?: string | null;
+  page_start?: number | null;
+  page_end?: number | null;
+  clause_or_page?: string | null;
+  excerpt?: string | null;
+  highlights?: string[] | null;
+  legal_status?: string | null;
+  effective_date?: string | null;
+  promulgation_date?: string | null;
+  status_note?: string | null;
+  detail_url?: string | null;
+}
+
+/** Detect whether an AI reply is Indonesian so suggestion labels & fallback chips match its language. */
+function isIndonesianMessage(content: string, locale: string): boolean {
+  if (/\b(yang|dan|atau|dengan|untuk|dalam|pada|dari|oleh|pasal|klausul|dokumen|regulasi|sesuai|tidak)\b/i.test(content)) {
+    return true;
+  }
+  if (/\b(the|and|with|for|that|this|clause|contract|regulation|shall|compliance)\b/i.test(content)) {
+    return false;
+  }
+  return locale !== 'en';
 }
 
 interface Message {
@@ -61,10 +87,14 @@ interface Message {
      this USER message. Replayed in the /api/chat window so later turns can
      still recall the files. Absent on pre-feature stored history. */
   attachment_ids?: string[];
+  auditId?: number | null;
+  feedback?: 'up' | 'down' | null;
+  feedbackNote?: string | null;
 }
 
 interface Conversation {
   id: string;
+  sessionId?: string;
   /* '' while the title is still the auto-generated default: the display
      title is then derived at render from `autoTitleN` (see convTitle), so
      "Percakapan 2" becomes "Conversation 2" after a language switch.
@@ -95,6 +125,11 @@ type DrawerDoc = {
   jenis: string;
   sektor: string;
   filename?: string;
+  uploadId?: string;
+  reportId?: string;
+  initialTab?: 'overview' | 'pdf' | 'outline' | 'analisis';
+  initialPage?: number;
+  highlightText?: string;
 };
 
 /* Chat history is per-account AND per-scope data: both keys carry the
@@ -155,13 +190,6 @@ const BOT_NAP_MS = 30_000;
    timeouts (up to 300s each) and below nginx's 600s proxy_read_timeout, so a
    wedged round trip still surfaces as a retryable error row. */
 const CHAT_TIMEOUT_MS = 540_000;
-
-/* Relevance chip thresholds (2026-10-08 critique remediation P2-4): raw
-   cross-encoder logits (ms-marco-MiniLM-L-6-v2, observed ≈3.0–5.4 on this
-   corpus) mapped to honest labels. The former UI fabricated a percentage
-   bar from (logit+5)×10 — pure relevance theater. */
-const REL_HIGH = 4.0;
-const REL_MED = 1.5;
 
 /* Time-of-day greeting for the empty-conversation hero: morning
    05:00–11:59, afternoon 12:00–17:59, night otherwise; the offer line
@@ -460,6 +488,10 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
   const [copiedMessageId, setCopiedMessageId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [drawerDoc, setDrawerDoc] = useState<DrawerDoc | null>(null);
+  const [activeSourceMsgId, setActiveSourceMsgId] = useState<number | null>(null);
+  const [highlightedSourceIdx, setHighlightedSourceIdx] = useState<number | null>(null);
+  const [sourcesDrawerOpen, setSourcesDrawerOpen] = useState(false);
+  const sourcesBoxRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatBoxRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -773,10 +805,10 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     const query = conversationSearch.trim().toLowerCase();
     const base = query
       ? conversations.filter((c) => {
-          const inTitle = convTitle(c, t).toLowerCase().includes(query);
-          const inMessages = c.messages.some(m => m.content.toLowerCase().includes(query));
-          return inTitle || inMessages;
-        })
+        const inTitle = convTitle(c, t).toLowerCase().includes(query);
+        const inMessages = c.messages.some(m => m.content.toLowerCase().includes(query));
+        return inTitle || inMessages;
+      })
       : conversations;
     /* Round 4: the persisted sort applies to the filtered rows; the
        Pinned/unpinned split happens after, so both sections share the
@@ -833,20 +865,59 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
     }
   };
 
-  /* Citation click (2026-10-08 critique remediation P1-1): scroll the chat
-     box — never scrollIntoView, which drags ancestor scrollers (bug
-     2026-09-29) — to the numbered source card, then flash it. */
-  const flashSourceCard = (elId: string) => {
-    const el = document.getElementById(elId);
-    const box = chatBoxRef.current;
-    if (!el || !box) return;
-    const behavior: ScrollBehavior = getSettings().reduceMotion ? 'auto' : 'smooth';
-    const elRect = el.getBoundingClientRect();
-    const boxRect = box.getBoundingClientRect();
-    const top = Math.max(0, box.scrollTop + (elRect.top - boxRect.top) - 16);
-    box.scrollTo({ top, behavior });
-    el.classList.add('cite-target');
-    window.setTimeout(() => el.classList.remove('cite-target'), 1600);
+  const latestCitedMsg = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.role === 'ai' && m.sources && m.sources.length > 0 && /\[\d{1,2}\]/.test(m.content)) {
+        return m;
+      }
+    }
+    return null;
+  }, [messages]);
+
+  const activeSourceMsg = useMemo(() => {
+    if (activeSourceMsgId != null) {
+      const found = messages.find(
+        (m) => m.id === activeSourceMsgId && m.role === 'ai' && m.sources && m.sources.length > 0 && /\[\d{1,2}\]/.test(m.content)
+      );
+      if (found) return found;
+    }
+    return latestCitedMsg;
+  }, [activeSourceMsgId, latestCitedMsg, messages]);
+
+  const activeSourceQuestion = useMemo(() => {
+    if (!activeSourceMsg) return '';
+    const idx = messages.findIndex((m) => m.id === activeSourceMsg.id);
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user' && messages[i].content.trim()) {
+        return messages[i].content.trim();
+      }
+    }
+    return '';
+  }, [activeSourceMsg, messages]);
+
+  useEffect(() => {
+    setActiveSourceMsgId(null);
+    setHighlightedSourceIdx(null);
+  }, [activeConversationId, latestCitedMsg?.id, messages.length]);
+
+  /* Citation click: switch right-hand Sources panel to the clicked message,
+     scroll to card n, and highlight it. */
+  const handleCiteClick = (msgId: number, n: number) => {
+    setActiveSourceMsgId(msgId);
+    setHighlightedSourceIdx(n);
+    setSourcesDrawerOpen(true);
+    window.setTimeout(() => {
+      const el = document.getElementById(`right-source-${msgId}-${n}`);
+      const box = sourcesBoxRef.current;
+      if (el && box) {
+        const behavior: ScrollBehavior = getSettings().reduceMotion ? 'auto' : 'smooth';
+        const elRect = el.getBoundingClientRect();
+        const boxRect = box.getBoundingClientRect();
+        const top = Math.max(0, box.scrollTop + (elRect.top - boxRect.top) - 12);
+        box.scrollTo({ top, behavior });
+      }
+    }, 50);
   };
 
   useEffect(() => {
@@ -944,8 +1015,10 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
         }
       }
 
+      const existingSessionId = conversations.find(c => c.id === conversationId)?.sessionId;
       const payload: Record<string, any> = {
         messages: apiMessages,
+        ...(existingSessionId ? { session_id: existingSessionId } : {}),
       };
       if (docReportId) {
         payload.report_id = docReportId;
@@ -977,6 +1050,7 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
           : c.title;
         return {
           ...c,
+          ...(data.session_id ? { sessionId: data.session_id } : {}),
           title: newTitle,
           updatedAt: Date.now(),
           messages: [
@@ -986,6 +1060,8 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
               role: 'ai',
               content: data.answer,
               sources: data.sources,
+              auditId: data.audit_id ?? null,
+              feedback: null,
               ...(data.action_proposal ? { action_proposal: data.action_proposal } : {}),
               ...(Array.isArray(data.tool_steps) && data.tool_steps.length > 0 ? { tool_steps: data.tool_steps } : {}),
               ...(Array.isArray(data.suggested_actions) && data.suggested_actions.length > 0
@@ -1129,9 +1205,11 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
       // or an auto title that must follow the language: keep it as a Msg.
       body: {
         key: 'opDeleteBody',
-        params: { t: target.title ? { text: target.title } : target.autoTitleN
-          ? { key: 'opNewTitle', params: { n: target.autoTitleN } }
-          : { key: 'opDefaultTitle' } },
+        params: {
+          t: target.title ? { text: target.title } : target.autoTitleN
+            ? { key: 'opNewTitle', params: { n: target.autoTitleN } }
+            : { key: 'opDefaultTitle' }
+        },
       },
       confirmLabel: { key: 'opDeleteConfirm' },
       danger: true,
@@ -1290,6 +1368,8 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
   };
 
   const handleSend = async (overrideText?: unknown) => {
+    setActiveSourceMsgId(null);
+    setHighlightedSourceIdx(null);
     const textOverride = typeof overrideText === 'string' ? overrideText : undefined;
     const rawText = (textOverride ?? input).trim();
     /* isLoading guard (2026-10-08 critique remediation P1-2): Enter during
@@ -1450,55 +1530,55 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
               </button>
             </div>
           ) : (
-          <div className="conversation-search">
-            <Search size={16} />
-            <input
-              type="text"
-              placeholder={t.opSearchPh}
-              value={conversationSearch}
-              onChange={(e) => setConversationSearch(e.target.value)}
-            />
-            <div className="conv-search-actions">
-              <div className="conv-sort-wrap" ref={sortMenuRef}>
+            <div className="conversation-search">
+              <Search size={16} />
+              <input
+                type="text"
+                placeholder={t.opSearchPh}
+                value={conversationSearch}
+                onChange={(e) => setConversationSearch(e.target.value)}
+              />
+              <div className="conv-search-actions">
+                <div className="conv-sort-wrap" ref={sortMenuRef}>
+                  <button
+                    className="conv-icon-btn"
+                    onClick={() => setSortMenuOpen((o) => !o)}
+                    aria-label={t.opSortLabel}
+                    aria-haspopup="true"
+                    aria-expanded={sortMenuOpen}
+                  >
+                    <ArrowUpDown size={15} />
+                  </button>
+                  {sortMenuOpen && (
+                    <div className="sort-menu" role="menu" onKeyDown={handleMenuKeys}>
+                      {([['activity', t.opSortActivity], ['created', t.opSortCreated], ['name', t.opSortName]] as const).map(([mode, label], i) => (
+                        <button
+                          key={mode}
+                          role="menuitemradio"
+                          aria-checked={sortMode === mode}
+                          autoFocus={i === 0}
+                          onClick={() => {
+                            setSortMode(mode);
+                            setSortMenuOpen(false);
+                          }}
+                        >
+                          {sortMode === mode ? <Check size={14} /> : <span className="sort-menu-spacer" />}
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button
                   className="conv-icon-btn"
-                  onClick={() => setSortMenuOpen((o) => !o)}
-                  aria-label={t.opSortLabel}
-                  aria-haspopup="true"
-                  aria-expanded={sortMenuOpen}
+                  onClick={() => setSelectMode(true)}
+                  aria-label={t.opSelectMode}
+                  aria-pressed={selectMode}
                 >
-                  <ArrowUpDown size={15} />
+                  <ListChecks size={15} />
                 </button>
-                {sortMenuOpen && (
-                  <div className="sort-menu" role="menu" onKeyDown={handleMenuKeys}>
-                    {([['activity', t.opSortActivity], ['created', t.opSortCreated], ['name', t.opSortName]] as const).map(([mode, label], i) => (
-                      <button
-                        key={mode}
-                        role="menuitemradio"
-                        aria-checked={sortMode === mode}
-                        autoFocus={i === 0}
-                        onClick={() => {
-                          setSortMode(mode);
-                          setSortMenuOpen(false);
-                        }}
-                      >
-                        {sortMode === mode ? <Check size={14} /> : <span className="sort-menu-spacer" />}
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
-              <button
-                className="conv-icon-btn"
-                onClick={() => setSelectMode(true)}
-                aria-label={t.opSelectMode}
-                aria-pressed={selectMode}
-              >
-                <ListChecks size={15} />
-              </button>
             </div>
-          </div>
           )}
           <div className="conversation-list" data-tour="op-history">
             {pinnedConversations.length > 0 && (
@@ -1619,13 +1699,12 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                     <div className="doc-briefing-strip">
                       {typeof briefing.score === 'number' && (
                         <span
-                          className={`doc-briefing-pill ${
-                            briefing.score >= 80
+                          className={`doc-briefing-pill ${briefing.score >= 80
                               ? 'is-good'
                               : briefing.score >= 60
-                              ? 'is-warn'
-                              : 'is-danger'
-                          }`}
+                                ? 'is-warn'
+                                : 'is-danger'
+                            }`}
                         >
                           <BarChart3 size={12} aria-hidden="true" />
                           {fill(t.opBriefingScore, { score: briefing.score })}
@@ -1647,10 +1726,10 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                     {normalizeMarkdown(
                       messages.length === 0
                         ? (documentTitle
-                            ? (locale === 'en'
-                                ? `## Document Assistant: ${documentTitle}\nI have loaded the full compliance report, at-risk clauses, and editor situation for this contract. Ask me anything!`
-                                : `## Asisten Dokumen: ${documentTitle}\nSaya telah memuat identitas perjanjian, skor kepatuhan, pasal berisiko/fatal, dan catatan draf editor untuk kontrak ini. Silakan tanyakan apa saja!`)
-                            : greetingContent(locale, greetingVariant(activeConversationId)))
+                          ? (locale === 'en'
+                            ? `## Document Assistant: ${documentTitle}\nI have loaded the full compliance report, at-risk clauses, and editor situation for this contract. Ask me anything!`
+                            : `## Asisten Dokumen: ${documentTitle}\nSaya telah memuat identitas perjanjian, skor kepatuhan, pasal berisiko/fatal, dan catatan draf editor untuk kontrak ini. Silakan tanyakan apa saja!`)
+                          : greetingContent(locale, greetingVariant(activeConversationId)))
                         : messages[0].content
                     )}
                   </ReactMarkdown>
@@ -1684,8 +1763,8 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                           <span>
                             {briefing
                               ? (locale === 'en'
-                                  ? `Inspect ${briefing.flaggedCount} flagged clauses`
-                                  : `Periksa ${briefing.flaggedCount} klausul berisiko`)
+                                ? `Inspect ${briefing.flaggedCount} flagged clauses`
+                                : `Periksa ${briefing.flaggedCount} klausul berisiko`)
                               : (locale === 'en' ? 'List flagged clauses & advice' : 'Daftar klausul berisiko & saran')}
                           </span>
                         </span>
@@ -1710,13 +1789,13 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                         onClick={() => {
                           const prompt = briefing?.isBilingual
                             ? (locale === 'en'
-                                ? 'Compare the Indonesian and English columns for any translation mismatches or obligation shifts.'
-                                : 'Bandingkan kolom Bahasa Indonesia dan Inggris untuk ketidaksesuaian terjemahan atau perbedaan kewajiban.')
+                              ? 'Compare the Indonesian and English columns for any translation mismatches or obligation shifts.'
+                              : 'Bandingkan kolom Bahasa Indonesia dan Inggris untuk ketidaksesuaian terjemahan atau perbedaan kewajiban.')
                             : briefing?.topCitation
-                            ? (locale === 'en'
+                              ? (locale === 'en'
                                 ? `Explain the finding on ${briefing.topCitation} and how to remediate it.`
                                 : `Jelaskan temuan pada ${briefing.topCitation} dan cara memperbaikinya.`)
-                            : (locale === 'en'
+                              : (locale === 'en'
                                 ? 'Provide an executive legal summary of key obligations, term, and termination rights.'
                                 : 'Buat ringkasan eksekutif mengenai kewajiban utama, jangka waktu, dan hak pengakhiran.');
                           setInput(prompt);
@@ -1733,15 +1812,15 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                             {briefing?.isBilingual
                               ? (locale === 'en' ? 'ID ↔ EN Translation Check' : 'Cek Terjemahan ID ↔ EN')
                               : briefing?.topCitation
-                              ? (locale === 'en' ? `Inspect ${briefing.topCitation}` : `Periksa ${briefing.topCitation}`)
-                              : (locale === 'en' ? 'Executive Legal Summary' : 'Ringkasan Hukum Eksekutif')}
+                                ? (locale === 'en' ? `Inspect ${briefing.topCitation}` : `Periksa ${briefing.topCitation}`)
+                                : (locale === 'en' ? 'Executive Legal Summary' : 'Ringkasan Hukum Eksekutif')}
                           </strong>
                           <span>
                             {briefing?.isBilingual
                               ? (locale === 'en' ? 'Spot obligation & numeric mismatches' : 'Deteksi perbedaan kewajiban & angka')
                               : briefing?.topExplanation
-                              ? briefing.topExplanation
-                              : (locale === 'en' ? 'Key obligations & termination rights' : 'Kewajiban utama & pengakhiran')}
+                                ? briefing.topExplanation
+                                : (locale === 'en' ? 'Key obligations & termination rights' : 'Kewajiban utama & pengakhiran')}
                           </span>
                         </span>
                       </button>
@@ -1775,185 +1854,215 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
                   </div>
                 </div>
               ) : (
-              <div key={msg.id} className={`message-item ${msg.role}`}>
-                {/* Avatar column (2026-10-01 review): the sender name lives
+                <div key={msg.id} className={`message-item ${msg.role}`}>
+                  {/* Avatar column (2026-10-01 review): the sender name lives
                     BELOW the avatar instead of inside the bubble, so the
                     bubble surface carries content only. */}
-                <div className="msg-avatar-col">
-                  {msg.role === 'ai' && <BotIdentity size={32} state={botState} />}
-                  {msg.role === 'user' && (
-                    <span className="msg-avatar-user" aria-hidden="true">
-                      <User size={16} />
+                  <div className="msg-avatar-col">
+                    {msg.role === 'ai' && <BotIdentity size={32} state={botState} />}
+                    {msg.role === 'user' && (
+                      <span className="msg-avatar-user" aria-hidden="true">
+                        <User size={16} />
+                      </span>
+                    )}
+                    <span className="msg-name">
+                      {msg.role === 'user' ? t.opYou : t.opAiName}
                     </span>
-                  )}
-                  <span className="msg-name">
-                    {msg.role === 'user' ? t.opYou : t.opAiName}
-                  </span>
-                </div>
-                <div className="bubble">
-                  {msg.role === 'user' ? (
-                    <>
-                      <div style={{ whiteSpace: 'pre-wrap', lineHeight: '1.6' }}>{msg.content}</div>
-                      {/* History attachment chips (2026-10-12): thumbs + pdf
+                  </div>
+                  <div className="bubble">
+                    {msg.role === 'user' ? (
+                      <>
+                        <div style={{ whiteSpace: 'pre-wrap', lineHeight: '1.6' }}>{msg.content}</div>
+                        {/* History attachment chips (2026-10-12): thumbs + pdf
                           chips under the question text; metas come from the
                           conversation's server list (attachState). */}
-                      {msg.attachment_ids && msg.attachment_ids.length > 0 && (
-                        <MessageAttachmentChips ids={msg.attachment_ids} metas={attachMetas} />
-                      )}
-                    </>
-                  ) : (
-                    <div className="markdown-body">
-                      {(msg.tool_steps?.length || msg.action_proposal) && (
-                        <AgentPatchCard
-                          toolSteps={msg.tool_steps}
-                          proposal={msg.action_proposal}
-                          onProposalUpdated={(nextProposal) => {
-                            updateConversation(activeConversationId, (c) => ({
-                              ...c,
-                              messages: c.messages.map((m) =>
-                                m.id === msg.id ? { ...m, action_proposal: nextProposal } : m
-                              ),
-                            }));
-                          }}
-                          onOpenEditor={onOpenEditor}
-                        />
-                      )}
-                      <ReactMarkdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          /* [n] markers (linkified below) render through the
-                             signature Citation Badge as buttons that jump to
-                             source card n (2026-10-08 critique remediation
-                             P1-1). Anything else keeps the plain anchor. */
-                          a: (props) => {
-                            const citeMatch = String(props.href ?? '').match(/^#cite-(\d{1,2})$/);
-                            if (citeMatch && msg.sources && msg.sources.length > 0) {
-                              const n = Number(citeMatch[1]);
-                              if (n >= 1 && n <= msg.sources.length) {
-                                return (
-                                  <button
-                                    type="button"
-                                    className="citation-badge citation-marker"
-                                    aria-label={fill(t.opCiteAria, { n })}
-                                    onClick={() => flashSourceCard(`source-${msg.id}-${n}`)}
-                                  >
-                                    {props.children}
-                                  </button>
-                                );
+                        {msg.attachment_ids && msg.attachment_ids.length > 0 && (
+                          <MessageAttachmentChips ids={msg.attachment_ids} metas={attachMetas} />
+                        )}
+                      </>
+                    ) : (
+                      <div className="markdown-body">
+                        {(msg.tool_steps?.length || msg.action_proposal) && (
+                          <AgentPatchCard
+                            toolSteps={msg.tool_steps}
+                            proposal={msg.action_proposal}
+                            onProposalUpdated={(nextProposal) => {
+                              updateConversation(activeConversationId, (c) => ({
+                                ...c,
+                                messages: c.messages.map((m) =>
+                                  m.id === msg.id ? { ...m, action_proposal: nextProposal } : m
+                                ),
+                              }));
+                            }}
+                            onOpenEditor={onOpenEditor}
+                          />
+                        )}
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            /* [n] markers (linkified below) render through the
+                               signature Citation Badge as buttons that jump to
+                               source card n (2026-10-08 critique remediation
+                               P1-1). Anything else keeps the plain anchor. */
+                            a: (props) => {
+                              const citeMatch = String(props.href ?? '').match(/^#cite-(\d{1,2})$/);
+                              if (citeMatch && msg.sources && msg.sources.length > 0) {
+                                const n = Number(citeMatch[1]);
+                                if (n >= 1 && n <= msg.sources.length) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      className="citation-badge citation-marker"
+                                      aria-label={fill(t.opCiteAria, { n })}
+                                      onClick={() => handleCiteClick(msg.id, n)}
+                                    >
+                                      {props.children}
+                                    </button>
+                                  );
+                                }
                               }
-                            }
-                            return <a href={props.href}>{props.children}</a>;
-                          },
-                        }}
-                      >
-                        {linkifyCitations(normalizeMarkdown(msg.content), msg.sources?.length ?? 0)}
-                      </ReactMarkdown>
-                      {msg.role === 'ai' &&
-                        msgIdx === messages.length - 1 &&
-                        !isLoading &&
-                        msg.suggested_actions &&
-                        msg.suggested_actions.length > 0 && (
-                        <div className="chat-next-suggestions" aria-label={locale === 'en' ? 'Suggested next steps' : 'Saran langkah berikutnya'}>
-                          <span className="chat-next-suggestions-label">
-                            {locale === 'en' ? 'Suggested next steps:' : 'Saran langkah berikutnya:'}
+                              return <a href={props.href}>{props.children}</a>;
+                            },
+                          }}
+                        >
+                          {linkifyCitations(normalizeMarkdown(msg.content), msg.sources?.length ?? 0)}
+                        </ReactMarkdown>
+                        {msg.role === 'ai' && Boolean((msg as Message).auditId) && (
+                          <div style={{ marginTop: 8 }}>
+                            <AiFeedbackButtons
+                              auditId={(msg as Message).auditId ?? null}
+                              initialFeedback={(msg as Message).feedback ?? null}
+                              initialNote={(msg as Message).feedbackNote ?? null}
+                              compact
+                              onSubmitted={(fb, note) => {
+                                if (!activeConversationId) return;
+                                updateConversation(activeConversationId, (c) => ({
+                                  ...c,
+                                  messages: c.messages.map((m) =>
+                                    m.id === msg.id ? { ...m, feedback: fb, feedbackNote: note ?? null } : m
+                                  ),
+                                }));
+                              }}
+                            />
+                          </div>
+                        )}
+                        {msg.role === 'ai' &&
+                          msgIdx === messages.length - 1 &&
+                          !isLoading &&
+                          msg.suggested_actions &&
+                          msg.suggested_actions.length > 0 && (() => {
+                            const isIndoMsg = isIndonesianMessage(msg.content, locale);
+                            const labelText = isIndoMsg ? 'Saran langkah berikutnya:' : 'Suggested next steps:';
+                            const ariaText = isIndoMsg ? 'Saran langkah berikutnya' : 'Suggested next steps';
+                            return (
+                              <div className="chat-next-suggestions" aria-label={ariaText}>
+                                <span className="chat-next-suggestions-label">{labelText}</span>
+                                <div className="chat-next-suggestions-list">
+                                  {msg.suggested_actions.map((suggestion, sIdx) => (
+                                    <button
+                                      key={`${msg.id}-sug-${sIdx}`}
+                                      type="button"
+                                      className="chat-next-suggestion-chip"
+                                      onClick={() => handleSend(suggestion)}
+                                    >
+                                      {suggestion}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                      </div>
+                    )}
+
+                    {/* Mobile/tablet trigger for the right-hand Sources drawer (desktop shows it inline). */}
+                    {msg.sources && msg.sources.length > 0 && /\[\d{1,2}\]/.test(msg.content) && (
+                      <div className="sources-mobile-trigger-row">
+                        <button
+                          type="button"
+                          className={`sources-mobile-trigger${activeSourceMsg?.id === msg.id ? ' is-active' : ''}`}
+                          onClick={() => {
+                            setActiveSourceMsgId(msg.id);
+                            setHighlightedSourceIdx(null);
+                            setSourcesDrawerOpen(true);
+                          }}
+                        >
+                          <BookOpen size={13} aria-hidden="true" />
+                          <span>
+                            {locale === 'en'
+                              ? `Sources (${msg.sources.length})`
+                              : `Sumber (${msg.sources.length})`}
                           </span>
-                          <div className="chat-next-suggestions-list">
-                            {msg.suggested_actions.map((suggestion, sIdx) => (
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Claude-style action row (2026-10-01 review): quiet
+                      copy + retry icons under the AI answer, on the
+                      now-boxless bubble surface. */}
+                    {msg.role === 'ai' && (
+                      <div className="msg-actions">
+                        <button
+                          className="msg-action-btn"
+                          onClick={() => handleCopyMessage(msg.id, msg.content)}
+                          aria-label={copiedMessageId === msg.id ? t.opCopied : t.opCopy}
+                        >
+                          {copiedMessageId === msg.id ? <Check size={14} /> : <Copy size={14} />}
+                        </button>
+                        <button
+                          className="msg-action-btn"
+                          onClick={() => handleRetry(msg.id)}
+                          disabled={isLoading}
+                          aria-label={t.opRetry}
+                        >
+                          <RotateCw size={14} />
+                        </button>
+                      </div>
+                    )}
+                    {msg.role === 'ai' &&
+                      msg.kind !== 'greeting' &&
+                      !isLoading &&
+                      msg.id === messages[messages.length - 1]?.id &&
+                      (!msg.suggested_actions || msg.suggested_actions.length === 0) && (() => {
+                        const isIndoMsg = isIndonesianMessage(msg.content, locale);
+                        const fallbackPrompts = docReportId
+                          ? (isIndoMsg
+                            ? [
+                              'Buatkan draf revisi yang lebih aman',
+                              'Apa risiko bisnis jika tidak diubah?',
+                              'Ringkas kewajiban utama dalam kontrak ini',
+                            ]
+                            : [
+                              'Draft a safer revision for this clause',
+                              'What are the business risks if unchanged?',
+                              'Summarize key obligations in this contract',
+                            ])
+                          : (isIndoMsg
+                            ? [
+                              'Sebutkan dasar regulasi Indonesia terkait',
+                              'Berikan checklist kepatuhan praktis',
+                            ]
+                            : [
+                              'Cite the relevant Indonesian regulation',
+                              'Give a practical compliance checklist',
+                            ]);
+                        return (
+                          <div className="chat-followup-row">
+                            {fallbackPrompts.map((q) => (
                               <button
-                                key={`${msg.id}-sug-${sIdx}`}
+                                key={q}
                                 type="button"
-                                className="chat-next-suggestion-chip"
-                                onClick={() => handleSend(suggestion)}
+                                className="chat-followup-chip"
+                                onClick={() => handleQuickPrompt(q)}
                               >
-                                {suggestion}
+                                {q}
                               </button>
                             ))}
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Only show sources when the answer actually cites them with [n]. */}
-                  {msg.sources && msg.sources.length > 0 && /\[\d{1,2}\]/.test(msg.content) && (
-                    <div className="sources-container">
-                      <div className="sources-label">{t.opSources}</div>
-                      {msg.sources.map((source, index) => (
-                        <SourceAccordion
-                          key={source.id + index}
-                          source={source}
-                          index={index}
-                          messageId={msg.id}
-                          onOpenDocument={(s) =>
-                            setDrawerDoc({ id: s.id, nomor: s.nomor, judul: s.judul, jenis: s.jenis, sektor: s.sektor, filename: s.filename ?? undefined })
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Claude-style action row (2026-10-01 review): quiet
-                      copy + retry icons under the AI answer, on the
-                      now-boxless bubble surface. */}
-                  {msg.role === 'ai' && (
-                    <div className="msg-actions">
-                      <button
-                        className="msg-action-btn"
-                        onClick={() => handleCopyMessage(msg.id, msg.content)}
-                        aria-label={copiedMessageId === msg.id ? t.opCopied : t.opCopy}
-                      >
-                        {copiedMessageId === msg.id ? <Check size={14} /> : <Copy size={14} />}
-                      </button>
-                      <button
-                        className="msg-action-btn"
-                        onClick={() => handleRetry(msg.id)}
-                        disabled={isLoading}
-                        aria-label={t.opRetry}
-                      >
-                        <RotateCw size={14} />
-                      </button>
-                    </div>
-                  )}
-                  {msg.role === 'ai' &&
-                    msg.kind !== 'greeting' &&
-                    !isLoading &&
-                    msg.id === messages[messages.length - 1]?.id && (
-                      <div className="chat-followup-row">
-                        {(docReportId
-                          ? (locale === 'en'
-                              ? [
-                                  'Draft a safer revision for this clause',
-                                  'What are the business risks if unchanged?',
-                                  'Summarize key obligations in this contract',
-                                ]
-                              : [
-                                  'Buatkan draf revisi yang lebih aman',
-                                  'Apa risiko bisnis jika tidak diubah?',
-                                  'Ringkas kewajiban utama dalam kontrak ini',
-                                ])
-                          : (locale === 'en'
-                              ? [
-                                  'Cite the relevant Indonesian regulation',
-                                  'Give a practical compliance checklist',
-                                ]
-                              : [
-                                  'Sebutkan dasar regulasi Indonesia terkait',
-                                  'Berikan checklist kepatuhan praktis',
-                                ])
-                        ).map((q) => (
-                          <button
-                            key={q}
-                            type="button"
-                            className="chat-followup-chip"
-                            onClick={() => handleQuickPrompt(q)}
-                          >
-                            {q}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                        );
+                      })()}
+                  </div>
                 </div>
-              </div>
               )
             ))}
             {isLoading && (
@@ -2087,6 +2196,159 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
             <div className="composer-disclaimer">{t.opDisclaimer}</div>
           </div>
         </div>
+
+        {activeSourceMsg && activeSourceMsg.sources && activeSourceMsg.sources.length > 0 && (
+          <>
+            {sourcesDrawerOpen && (
+              <div
+                className="sources-side-backdrop"
+                onClick={() => setSourcesDrawerOpen(false)}
+                aria-hidden="true"
+              />
+            )}
+            <aside
+              className={`sources-side-panel${sourcesDrawerOpen ? ' is-open' : ''}`}
+              aria-label={locale === 'en' ? 'Sources' : 'Sumber'}
+            >
+              <div className="sources-side-header">
+                <div className="sources-side-heading-wrap">
+                  <span className="sources-side-title">
+                    {locale === 'en' ? 'Sources' : 'Sumber'}
+                  </span>
+                  {activeSourceQuestion && (
+                    <span className="sources-side-for" title={activeSourceQuestion}>
+                      {locale === 'en' ? 'For: ' : 'Untuk: '}
+                      {activeSourceQuestion}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="sources-side-close"
+                  onClick={() => setSourcesDrawerOpen(false)}
+                  aria-label={locale === 'en' ? 'Close sources' : 'Tutup sumber'}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="sources-side-list" ref={sourcesBoxRef}>
+                {(activeSourceMsg.sources as Source[]).map((source, index) => {
+                  const n = index + 1;
+                  const titleText =
+                    source.judul ||
+                    source.filename ||
+                    `${source.jenis}${source.nomor ? ` ${source.nomor}` : ''}`.trim() ||
+                    'Document';
+                  const pageSuffix =
+                    source.page_start
+                      ? source.page_end && source.page_end !== source.page_start
+                        ? `${locale === 'en' ? 'p.' : 'hlm.'} ${source.page_start}–${source.page_end}`
+                        : `${locale === 'en' ? 'p.' : 'hlm.'} ${source.page_start}`
+                      : null;
+                  const locText =
+                    source.clause_or_page ||
+                    (source.pasal_number
+                      ? `Pasal ${source.pasal_number}${pageSuffix ? ` · ${pageSuffix}` : ''}`
+                      : pageSuffix || source.jenis);
+                  const regStatusMeta = (() => {
+                    const st = (source.legal_status || '').toLowerCase().trim();
+                    if (!st) return null;
+                    if (st === 'dicabut') return { label: 'Dicabut', color: '#dc2626', bg: 'rgba(239,68,68,0.12)' };
+                    if (st === 'dicabut_sebagian') return { label: 'Dicabut Sebagian', color: '#ea580c', bg: 'rgba(249,115,22,0.12)' };
+                    if (st === 'diubah') return { label: 'Diubah', color: '#d97706', bg: 'rgba(245,158,11,0.12)' };
+                    if (st === 'belum_berlaku') return { label: 'Belum Berlaku', color: '#2563eb', bg: 'rgba(59,130,246,0.12)' };
+                    return { label: 'Berlaku', color: '#059669', bg: 'rgba(16,185,129,0.12)' };
+                  })();
+                  const excerptText = source.excerpt || source.snippet;
+                  const isHighlighted = highlightedSourceIdx === n;
+                  const resolvedUploadId =
+                    source.upload_id ||
+                    (String(source.id).startsWith('internal_') ? String(source.id).split('_')[1] : undefined);
+                  const canOpenDoc = Boolean(
+                    source.filename || (resolvedUploadId && docReportId)
+                  );
+                  return (
+                    <article
+                      key={`${activeSourceMsg.id}-${source.id}-${index}`}
+                      id={`right-source-${activeSourceMsg.id}-${n}`}
+                      className={`sources-side-card${isHighlighted ? ' is-highlighted cite-target' : ''}`}
+                      onClick={() => setHighlightedSourceIdx(n)}
+                    >
+                      <div className="sources-side-card-head">
+                        <span className="sources-side-card-title" title={titleText}>
+                          <span className="sources-side-card-num">{n}</span>
+                          <span className="sources-side-card-dot">·</span>
+                          <span className="sources-side-card-name">{titleText}</span>
+                        </span>
+                        {locText && (
+                          <span className="sources-side-card-loc" title={locText}>
+                            {locText}
+                          </span>
+                        )}
+                        {regStatusMeta && (
+                          <span
+                            title={source.status_note || regStatusMeta.label}
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 600,
+                              padding: '1px 6px',
+                              borderRadius: '999px',
+                              color: regStatusMeta.color,
+                              backgroundColor: regStatusMeta.bg,
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {regStatusMeta.label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="sources-side-card-excerpt">
+                        {renderHighlightedExcerpt(excerptText, source.highlights)}
+                      </p>
+                      {canOpenDoc ? (
+                        <button
+                          type="button"
+                          className="sources-side-open-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDrawerDoc({
+                              id: String(source.doc_id || source.id),
+                              nomor: source.nomor,
+                              judul: titleText,
+                              jenis: source.jenis,
+                              sektor: source.sektor,
+                              filename: source.filename ?? undefined,
+                              uploadId: resolvedUploadId,
+                              reportId: docReportId ?? undefined,
+                              initialTab: 'pdf',
+                              initialPage: source.page_start ?? undefined,
+                              highlightText: excerptText,
+                            });
+                          }}
+                        >
+                          <ExternalLink size={13} aria-hidden="true" />
+                          <span>{locale === 'en' ? 'Open in document' : 'Buka di dokumen'}</span>
+                        </button>
+                      ) : source.detail_url ? (
+                        <a
+                          href={source.detail_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="sources-side-open-btn"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <ExternalLink size={13} aria-hidden="true" />
+                          <span>{locale === 'en' ? 'Open regulation link' : 'Buka tautan regulasi'}</span>
+                        </a>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+            </aside>
+          </>
+        )}
       </div>
 
       {/* Portaled conversation menu (bugfix 2026-10-01): fixed-positioned
@@ -2150,75 +2412,25 @@ export default function LegalOpinion({ scope, reportId, documentTitle, briefing,
   );
 }
 
-function SourceAccordion({ source, index, messageId, onOpenDocument }: { source: Source; index: number; messageId: number; onOpenDocument: (source: Source) => void }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const t = useStrings();
-  const contentId = useId();
-
-  /* Honest relevance (2026-10-08 critique remediation P2-4): the raw
-     cross-encoder logit maps to a labeled threshold chip; the fabricated
-     percent bar and the raw "Skor" badge are gone. The number survives
-     only in the tooltip/aria-label for anyone who wants it. */
-  const rawScore = source.rerank_score;
-  const relLevel: 'high' | 'med' | 'low' | null =
-    rawScore == null ? null : rawScore >= REL_HIGH ? 'high' : rawScore >= REL_MED ? 'med' : 'low';
-  const relLabel = relLevel === 'high' ? t.opRelHigh : relLevel === 'med' ? t.opRelMed : t.opRelLow;
-  const relTip = rawScore == null ? '' : fill(t.opRelTip, { score: rawScore.toFixed(2) });
-
-  return (
-    /* Anchor target for inline [n] citation markers; the number chip makes
-       the marker ↔ card pairing legible without counting (P1-1). */
-    <div className={`evidence-card ${isOpen ? 'open' : ''}`} id={`source-${messageId}-${index + 1}`}>
-      <button
-        type="button"
-        className="evidence-card-header"
-        aria-expanded={isOpen}
-        aria-controls={contentId}
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <span className="source-number">{index + 1}</span>
-        <span style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <FileText size={14} color="var(--text-secondary)" />
-            <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-              {source.judul || `${source.jenis} ${source.nomor}`}
-            </span>
-          </span>
-          <span className="evidence-badges">
-            <span className={`jenis-badge ${source.jenis}`}>{source.jenis}</span>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{source.sektor}</span>
-            {relLevel && (
-              <span
-                className={`relevance-chip relevance-chip--${relLevel}`}
-                title={relTip}
-                aria-label={`${t.opRelevance}: ${relLabel}. ${relTip}`}
-              >
-                {t.opRelevance}: {relLabel}
-              </span>
-            )}
-          </span>
-        </span>
-        <ChevronDown size={18} color="var(--text-secondary)" style={{ transform: isOpen ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.3s' }} />
-      </button>
-
-      <div className="evidence-content" id={contentId}>
-        <div className="evidence-content-inner">
-          <div className="evidence-snippet">
-            {source.snippet}
-          </div>
-          <div className="evidence-open-row">
-            <button
-              type="button"
-              className="evidence-open-btn"
-              onClick={() => onOpenDocument(source)}
-            >
-              <Link2 size={12} />
-              {t.opOpenDoc}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+function renderHighlightedExcerpt(text: string, highlights?: string[] | null) {
+  if (!highlights || highlights.length === 0) return text;
+  const cleaned = highlights
+    .map((h) => h.trim())
+    .filter((h) => h.length >= 2)
+    .sort((a, b) => b.length - a.length);
+  if (cleaned.length === 0) return text;
+  const escaped = cleaned.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = text.split(re);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark key={idx} className="source-highlight">
+        {part}
+      </mark>
+    ) : (
+      <span key={idx}>{part}</span>
+    )
   );
 }
 

@@ -29,9 +29,46 @@
    never tab-reachable, and a 2px ring around the entire content area
    would be noise — the caret position is self-evident at the top of a
    fresh view. */
-:focus-visible:not(.chat-input):not(.main-content):not(.main-content--pengguna) {
+:focus-visible:not(.chat-input):not(.fti-input):not(.ph-search-input):not(.main-content):not(.main-content--pengguna) {
   outline: 2px solid var(--accent-color) !important;
   outline-offset: 2px;
+}
+
+/* ── Shared Two-Line Brand Wordmark (LEGAL / ANALYZER) ── */
+.la-wordmark {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 0.96;
+  text-transform: uppercase;
+  font-family: var(--font-heading, 'Outfit', 'Inter', sans-serif);
+  user-select: none;
+}
+
+.la-wordmark-top {
+  font-size: 0.95em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #0b2b53;
+}
+
+.la-wordmark-bottom {
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #1d8cf8;
+  margin-top: 1px;
+}
+
+[data-theme="dark"] .la-wordmark-top,
+.lp-footer .la-wordmark-top {
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .la-wordmark-bottom,
+.lp-footer .la-wordmark-bottom {
+  color: #60a5fa;
 }
 
 /* ── Shared Motion Contract (2026-11-25) ── */

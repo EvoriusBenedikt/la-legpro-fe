@@ -18,6 +18,7 @@ import { useStrings, fill, msg, plural, statusLabel, LocalizedError, type Msg, t
 import { useAuth } from '../hooks/useAuth';
 import LoadingOrb from './LoadingOrb';
 import AdminAccessGrants from './AdminAccessGrants';
+import AdminQaAuditLog from './AdminQaAuditLog';
 import { usePageTour } from '../tour/usePageTour';
 import { ConfirmDialog, type ConfirmState } from './ConfirmDialog';
 
@@ -451,6 +452,8 @@ export default function AdminDashboard() {
   const { formatDateTime, formatTime } = useDateFormatters();
   const tr = useStrings();
   const { user } = useAuth();
+  const isExactAdmin = (user?.role || '').toLowerCase() === 'admin';
+  const [auditSubTab, setAuditSubTab] = useState<'activity' | 'qa'>('activity');
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [grantsExpanded, setGrantsExpanded] = useState(false);
@@ -1664,6 +1667,32 @@ export default function AdminDashboard() {
           {/* Audit logs � server-side pagination, search, action + date-range
               filters, username join, and CSV/JSON export of the FULL filtered
               set (critique P1; GET /api/admin/audit-logs + /export). */}
+          {isExactAdmin && (
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }} role="tablist" aria-label="Audit log views">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={auditSubTab === 'activity'}
+                className={`btn ${auditSubTab === 'activity' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setAuditSubTab('activity')}
+              >
+                {tr.admAuditTitle}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={auditSubTab === 'qa'}
+                className={`btn ${auditSubTab === 'qa' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setAuditSubTab('qa')}
+              >
+                AI Q&amp;A &amp; Feedback Audit
+              </button>
+            </div>
+          )}
+
+          {isExactAdmin && auditSubTab === 'qa' ? (
+            <AdminQaAuditLog />
+          ) : (
           <section className="admin-panel" aria-labelledby="admin-audit-title" aria-busy={auditLoading} data-tour="admin-audit-logs">
             <div className="admin-panel-head">
               <h2 className="admin-panel-title" id="admin-audit-title">
@@ -1890,6 +1919,7 @@ export default function AdminDashboard() {
               </>
             )}
           </section>
+          )}
         </>
       )}
 

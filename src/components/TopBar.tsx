@@ -1,17 +1,30 @@
 import { ShieldCheck, User, Menu, Code } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useStrings } from '../i18n';
+import { useAdminHeaderAction } from '../context/AdminHeaderContext';
 
 interface TopBarProps {
   /** Mobile (≤767px): opens the off-canvas drawer */
   onMenu?: () => void;
 }
 
+const ADMIN_CRUMB_LABELS: Record<string, string> = {
+  '/admin': 'Overview',
+  '/admin/users': 'Users & Roles',
+  '/admin/audit': 'Audit & Compliance',
+  '/admin/taxonomy': 'Taxonomy & KG Rules',
+  '/taxonomy': 'Taxonomy & KG Rules',
+};
+
 export default function TopBar({ onMenu }: TopBarProps) {
   const { user } = useAuth();
   const t = useStrings();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { headerAction } = useAdminHeaderAction();
+
+  const adminCrumb = ADMIN_CRUMB_LABELS[location.pathname];
 
   const getRoleIcon = () => {
     const role = user?.role?.toLowerCase() || '';
@@ -28,12 +41,17 @@ export default function TopBar({ onMenu }: TopBarProps) {
             <Menu size={20} aria-hidden="true" />
           </button>
         )}
-        {/* Page chip removed 2026-10-12 (user decision): the sidebar's
-            active-row highlight already marks the current page, so the
-            chip was a duplicate orientation cue. */}
+        {adminCrumb && (
+          <nav className="adm-topbar-left" aria-label="Breadcrumb">
+            <span className="adm-breadcrumb-root">Admin</span>
+            <span className="adm-breadcrumb-sep" aria-hidden="true">/</span>
+            <span className="adm-breadcrumb-current">{adminCrumb}</span>
+          </nav>
+        )}
       </div>
 
-      <div className="topbar-right">
+      <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {adminCrumb && headerAction}
         <button
           type="button"
           className="topbar-user-pill"

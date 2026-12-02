@@ -285,6 +285,7 @@ export const FloatingTextInput = forwardRef<HTMLInputElement, FloatingTextInputP
           <input
             ref={innerRef}
             id={inputId}
+            className="fti-input"
             type={inputType}
             value={value}
             placeholder=" "

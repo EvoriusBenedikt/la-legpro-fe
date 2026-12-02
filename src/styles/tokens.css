@@ -12,125 +12,141 @@
    axes, so every numeric weight used across the app (550, 570, 650…)
    resolves on this single file per family. */
 @font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('../assets/fonts/inter-var-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Outfit';
-  font-style: normal;
-  font-weight: 400 800;
-  font-display: swap;
-  src: url('../assets/fonts/outfit-var-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+   font-family: 'Inter';
+   font-style: normal;
+   font-weight: 400 700;
+   font-display: swap;
+   src: url('../assets/fonts/inter-var-latin.woff2') format('woff2');
+   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: 'Lintasarta Sans';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('../assets/fonts/LintasartaSansVF.ttf') format('truetype-variations'),
-       url('../assets/fonts/LintasartaSansVF.ttf') format('truetype');
+   font-family: 'Outfit';
+   font-style: normal;
+   font-weight: 400 800;
+   font-display: swap;
+   src: url('../assets/fonts/outfit-var-latin.woff2') format('woff2');
+   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: 'Lintasarta Sans';
-  font-style: normal;
-  font-weight: 300;
-  font-display: swap;
-  src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
+   font-family: 'Lintasarta Sans';
+   font-style: normal;
+   font-weight: 100 900;
+   font-display: swap;
+   src: url('../assets/fonts/LintasartaSansVF.ttf') format('truetype-variations'),
+      url('../assets/fonts/LintasartaSansVF.ttf') format('truetype');
 }
 
 @font-face {
-  font-family: 'Lintasarta Sans Light';
-  font-style: normal;
-  font-weight: 300;
-  font-display: swap;
-  src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
+   font-family: 'Lintasarta Sans';
+   font-style: normal;
+   font-weight: 300;
+   font-display: swap;
+   src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
+}
+
+@font-face {
+   font-family: 'Lintasarta Sans Light';
+   font-style: normal;
+   font-weight: 300;
+   font-display: swap;
+   src: url('../assets/fonts/LintasartaSans-Light.otf') format('opentype');
 }
 
 :root {
-  color-scheme: light;   /* native controls (scrollbars, date inputs) follow the theme */
-  --bg-base: #f8fafc;   /* lightest solid base surface; renamed from --bg-dark (dark-theme misnomer) 2026-09-25 */
-  --bg-card: rgba(255, 255, 255, 0.9);
-  --bg-element: rgba(241, 245, 249, 0.8);
-  --bg-footer: #eaeef2;
-  --border-color: rgba(15, 23, 42, 0.08);
-  --border-highlight: rgba(37, 99, 235, 0.3);
-  
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  
-  --accent-glow: rgba(37, 99, 235, 0.15);
-  --accent-color: #2563EB;
-  --accent-hover: #1D4ED8;
-  --gradient-brand: linear-gradient(135deg, #1E40AF, #3B82F6);
-  
-  --success: #10B981;
-  --success-bg: rgba(16, 185, 129, 0.1);
-  --success-border: rgba(16, 185, 129, 0.3);  /* matching border tint (chip grammar ≈25–30%); adopted by the relevance chip 2026-10-08 (formerly rerank-badge) */
-  --success-text: #047857;   /* AA-hardened variant for small text on light glass */
-  --warning: #F59E0B;
-  --warning-bg: rgba(245, 158, 11, 0.1);
-  --warning-border: rgba(245, 158, 11, 0.3);  /* completes the semantic border trio (2026-09-30) */
-  --warning-text: #92400e;   /* AA-hardened variant for small text on light glass */
-  --danger: #EF4444;
-  --danger-bg: rgba(239, 68, 68, 0.1);
-  --danger-border: rgba(239, 68, 68, 0.3);
-  --danger-text: #b91c1c;    /* AA-hardened variant for small text on light glass */
-  --info: #3B82F6;
-  --info-bg: rgba(59, 130, 246, 0.1);
-  --info-text: #1D4ED8;     /* AA-hardened info ink for small text on --info-bg (mirrors the verdict -text trio) */
+   color-scheme: light;
+   /* native controls (scrollbars, date inputs) follow the theme */
+   --bg-base: #f8fafc;
+   /* lightest solid base surface; renamed from --bg-dark (dark-theme misnomer) 2026-09-25 */
+   --bg-card: rgba(255, 255, 255, 0.9);
+   --bg-element: rgba(241, 245, 249, 0.8);
+   --bg-footer: #eaeef2;
+   --border-color: rgba(15, 23, 42, 0.08);
+   --border-highlight: rgba(37, 99, 235, 0.3);
 
-  /* Categorical data-viz hues (admin dashboard klasifikasi bars/legends;
+   --text-primary: #0f172a;
+   --text-secondary: #475569;
+
+   --accent-glow: rgba(37, 99, 235, 0.15);
+   --accent-color: #2563EB;
+   --accent-hover: #1D4ED8;
+   --gradient-brand: linear-gradient(135deg, #1E40AF, #3B82F6);
+
+   --success: #10B981;
+   --success-bg: rgba(16, 185, 129, 0.1);
+   --success-border: rgba(16, 185, 129, 0.3);
+   /* matching border tint (chip grammar ≈25–30%); adopted by the relevance chip 2026-10-08 (formerly rerank-badge) */
+   --success-text: #047857;
+   /* AA-hardened variant for small text on light glass */
+   --warning: #F59E0B;
+   --warning-bg: rgba(245, 158, 11, 0.1);
+   --warning-border: rgba(245, 158, 11, 0.3);
+   /* completes the semantic border trio (2026-09-30) */
+   --warning-text: #92400e;
+   /* AA-hardened variant for small text on light glass */
+   --danger: #EF4444;
+   --danger-bg: rgba(239, 68, 68, 0.1);
+   --danger-border: rgba(239, 68, 68, 0.3);
+   --danger-text: #b91c1c;
+   /* AA-hardened variant for small text on light glass */
+   --info: #3B82F6;
+   --info-bg: rgba(59, 130, 246, 0.1);
+   --info-text: #1D4ED8;
+   /* AA-hardened info ink for small text on --info-bg (mirrors the verdict -text trio) */
+
+   /* Categorical data-viz hues (admin dashboard klasifikasi bars/legends;
      knowledge-graph sidebar/legend text since 2026-10-07 — critique P2: the
      hardcoded -700 hexes measured ~2.1–2.8:1 on dark glass): deep -700
      variants on light glass per the hue-inventory rule; the dark theme flips
      these to 300-level tints (all verified >=4.5:1 on card). */
-  --dv-cyan: #0e7490;
-  --dv-rose: #be123c;
-  --dv-sky: #0369a1;
-  --dv-purple: #7e22ce;
-  
-  /* Single bubble surface for both sides (2026-10-01 "same textbox"
+   --dv-cyan: #0e7490;
+   --dv-rose: #be123c;
+   --dv-sky: #0369a1;
+   --dv-purple: #7e22ce;
+
+   /* Single bubble surface for both sides (2026-10-01 "same textbox"
      review): the user bubble joins the bot's white-on-card grammar —
      sides are told apart by alignment, avatar and header, not by fill.
      The accent tint for the user avatar disc and the avatar-picker
      selection is --info-bg; the former --user-bubble token is retired. */
-  --ai-bubble: rgba(255, 255, 255, 0.9);
-  --overlay-veil: rgba(15, 23, 42, 0.55);  /* shared ink-navy veil for modal/drawer backdrops */
-  --overlay-veil-deep: rgba(15, 23, 42, 0.72);  /* chat image-lightbox veil (2026-10-12 critique): darker so artwork keeps contrast; no dark-theme override — 0.72 ink already reads correctly on the dark base */
+   --ai-bubble: rgba(255, 255, 255, 0.9);
+   --overlay-veil: rgba(15, 23, 42, 0.55);
+   /* shared ink-navy veil for modal/drawer backdrops */
+   --overlay-veil-deep: rgba(15, 23, 42, 0.72);
+   /* chat image-lightbox veil (2026-10-12 critique): darker so artwork keeps contrast; no dark-theme override — 0.72 ink already reads correctly on the dark base */
 
-  --sidebar-width: 264px;   /* expanded column (2026-10-11 sidebar redesign) */
-  --sidebar-rail: 64px;     /* collapsed icon rail */
+   --sidebar-width: 264px;
+   /* expanded column (2026-10-11 sidebar redesign) */
+   --sidebar-rail: 64px;
+   /* collapsed icon rail */
 
-  /* Sidebar neutral system (2026-10-11): strictly achromatic — emphasis
+   /* Sidebar neutral system (2026-10-11): strictly achromatic — emphasis
      comes from neutral fills only, never a chromatic accent. Dark
      overrides live in the data-theme block below; normative record:
      la-legpro-doc/ui_ux_design.md (Sidebar section). */
-  --sb-surface: #ffffff;
-  --sb-text: #101828;
-  --sb-text-2: #667085;
-  --sb-fill-active: #e4e7ec; /* deepened 2026-10-11: #F2F4F7 on white measured ~1.10:1 — users could not spot the open tab */
-  --sb-fill-hover: #f2f4f7;
-  --sb-border: rgba(16, 24, 40, 0.08);
-  --sb-badge-bg: #101828;
-  --sb-badge-text: #ffffff;
-  --sb-mark-bg: transparent; /* light shows the emblem bare (dark-line art on white) */
-  --sb-tip-bg: #101828;
-  --sb-tip-text: #ffffff;
-  --topbar-height: 64px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px; /* composer tier (2026-10-12): the floating chat composer card; formalizes the 24px the sidebar pill and Maker card already carried ad hoc */
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+   --sb-surface: #ffffff;
+   --sb-text: #101828;
+   --sb-text-2: #667085;
+   --sb-fill-active: #e4e7ec;
+   /* deepened 2026-10-11: #F2F4F7 on white measured ~1.10:1 — users could not spot the open tab */
+   --sb-fill-hover: #f2f4f7;
+   --sb-border: rgba(16, 24, 40, 0.08);
+   --sb-badge-bg: #f1f5f9;
+   --sb-badge-text: #475569;
+   --sb-mark-bg: transparent;
+   /* light shows the emblem bare (dark-line art on white) */
+   --sb-tip-bg: #101828;
+   --sb-tip-text: #ffffff;
+   --topbar-height: 64px;
+   --radius-sm: 8px;
+   --radius-md: 12px;
+   --radius-lg: 16px;
+   --radius-xl: 24px;
+   /* composer tier (2026-10-12): the floating chat composer card; formalizes the 24px the sidebar pill and Maker card already carried ad hoc */
+   --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+   --font-display: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
 /* === Dark theme overrides (2026-09-29) =========================
@@ -150,61 +166,66 @@
    cannot use it (3.7:1) — theme-dark.css re-pins every class-based
    white-text face to #2563eb. Normative record: /DESIGN.md Colors. */
 :root[data-theme="dark"] {
-  color-scheme: dark;
+   color-scheme: dark;
 
-  --bg-base: #0b1220;
-  --bg-card: rgba(23, 34, 54, 0.85);
-  --bg-element: rgba(10, 16, 30, 0.6);
-  --bg-footer: #0f172a;
-  --border-color: rgba(148, 163, 184, 0.16);
-  --border-highlight: rgba(96, 165, 250, 0.45);
+   --bg-base: #0b1220;
+   --bg-card: rgba(23, 34, 54, 0.85);
+   --bg-element: rgba(10, 16, 30, 0.6);
+   --bg-footer: #0f172a;
+   --border-color: rgba(148, 163, 184, 0.16);
+   --border-highlight: rgba(96, 165, 250, 0.45);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
+   --text-primary: #f1f5f9;
+   --text-secondary: #94a3b8;
 
-  --accent-glow: rgba(59, 130, 230, 0.25);
-  --accent-color: #60a5fa;  /* softened to 400-level tint: guarantees >=5.3:1 on dark glass */
-  --accent-hover: #93c5fd;
-  /* --gradient-brand intentionally unchanged: the deep-blue brand
+   --accent-glow: rgba(59, 130, 230, 0.25);
+   --accent-color: #60a5fa;
+   /* softened to 400-level tint: guarantees >=5.3:1 on dark glass */
+   --accent-hover: #93c5fd;
+   /* --gradient-brand intentionally unchanged: the deep-blue brand
      gradient (auth panel, hero headers, white text) reads correctly
      on both themes. */
 
-  --success: #10b981;
-  --success-bg: rgba(16, 185, 129, 0.14);
-  --success-border: rgba(16, 185, 129, 0.35);
-  --success-text: #34d399;
-  --warning: #f59e0b;
-  --warning-bg: rgba(245, 158, 11, 0.14);
-  --warning-border: rgba(245, 158, 11, 0.35);
-  --warning-text: #fbbf24;
-  --danger: #ef4444;
-  --danger-bg: rgba(239, 68, 68, 0.14);
-  --danger-border: rgba(239, 68, 68, 0.35);
-  --danger-text: #f87171;
-  --info: #3b82f6;
-  --info-bg: rgba(59, 130, 246, 0.14);
-  --info-text: #60a5fa;     /* 400-level tint, mirrors the -text trio flip (5.3:1 on composited --info-bg) */
-  /* Data-viz hues flip to bright 300-level tints (>=8.6:1 on card) */
-  --dv-cyan: #67e8f9;
-  --dv-rose: #fda4af;
-  --dv-sky: #7dd3fc;
-  --dv-purple: #d8b4fe;
+   --success: #10b981;
+   --success-bg: rgba(16, 185, 129, 0.14);
+   --success-border: rgba(16, 185, 129, 0.35);
+   --success-text: #34d399;
+   --warning: #f59e0b;
+   --warning-bg: rgba(245, 158, 11, 0.14);
+   --warning-border: rgba(245, 158, 11, 0.35);
+   --warning-text: #fbbf24;
+   --danger: #ef4444;
+   --danger-bg: rgba(239, 68, 68, 0.14);
+   --danger-border: rgba(239, 68, 68, 0.35);
+   --danger-text: #f87171;
+   --info: #3b82f6;
+   --info-bg: rgba(59, 130, 246, 0.14);
+   --info-text: #60a5fa;
+   /* 400-level tint, mirrors the -text trio flip (5.3:1 on composited --info-bg) */
+   /* Data-viz hues flip to bright 300-level tints (>=8.6:1 on card) */
+   --dv-cyan: #67e8f9;
+   --dv-rose: #fda4af;
+   --dv-sky: #7dd3fc;
+   --dv-purple: #d8b4fe;
 
-  --ai-bubble: rgba(30, 41, 59, 0.8);
-  --overlay-veil: rgba(2, 6, 23, 0.7);
+   --ai-bubble: rgba(30, 41, 59, 0.8);
+   --overlay-veil: rgba(2, 6, 23, 0.7);
 
-  /* Sidebar neutrals flip to the grey-black family — deliberately NOT
+   /* Sidebar neutrals flip to the grey-black family — deliberately NOT
      Ink Navy: the sidebar stays strictly monochrome in dark mode too
      (2026-10-11 redesign brief). */
-  --sb-surface: #101012;
-  --sb-text: #e4e7ec;
-  --sb-text-2: #98a2b3;
-  --sb-fill-active: #32353c; /* deepened 2026-10-11, same reason as light */
-  --sb-fill-hover: #22252b; /* kept below the #26282E badge bg so badges never blend into a hovered row */
-  --sb-border: rgba(255, 255, 255, 0.08);
-  --sb-badge-bg: #26282e;
-  --sb-badge-text: #e4e7ec;
-  --sb-mark-bg: #ffffff; /* the plate returns in dark: the emblem PNG is dark-line art, never invert */
-  --sb-tip-bg: #26282e;
-  --sb-tip-text: #e4e7ec;
+   --sb-surface: #101012;
+   --sb-text: #e4e7ec;
+   --sb-text-2: #98a2b3;
+   --sb-fill-active: #32353c;
+   /* deepened 2026-10-11, same reason as light */
+   --sb-fill-hover: #22252b;
+   /* kept below the #26282E badge bg so badges never blend into a hovered row */
+   --sb-border: rgba(255, 255, 255, 0.08);
+   --sb-badge-bg: #26282e;
+   --sb-badge-text: #e4e7ec;
+   --sb-mark-bg: #ffffff;
+   /* the plate returns in dark: the emblem PNG is dark-line art, never invert */
+   --sb-tip-bg: #26282e;
+   --sb-tip-text: #e4e7ec;
 }

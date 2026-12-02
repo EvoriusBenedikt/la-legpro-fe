@@ -69,6 +69,41 @@ export default function VerbatimLawDrawer({
 
   const authority = getAuthorityBadge(regulation.jenis, regulation.nomor);
 
+  const getStatusDisplay = (status?: string | null) => {
+    const norm = (status || 'berlaku').toLowerCase().trim();
+    if (norm === 'dicabut') {
+      return {
+        label: 'Dicabut',
+        pillStyle: { color: '#dc2626', background: 'rgba(239, 68, 68, 0.12)', borderColor: 'rgba(239, 68, 68, 0.3)' },
+        dotStyle: { background: '#dc2626', boxShadow: '0 0 6px rgba(239, 68, 68, 0.45)' },
+      };
+    }
+    if (norm === 'dicabut_sebagian') {
+      return {
+        label: 'Dicabut Sebagian',
+        pillStyle: { color: '#ea580c', background: 'rgba(249, 115, 22, 0.12)', borderColor: 'rgba(249, 115, 22, 0.3)' },
+        dotStyle: { background: '#ea580c', boxShadow: '0 0 6px rgba(249, 115, 22, 0.45)' },
+      };
+    }
+    if (norm === 'diubah') {
+      return {
+        label: 'Diubah',
+        pillStyle: { color: '#d97706', background: 'rgba(245, 158, 11, 0.12)', borderColor: 'rgba(245, 158, 11, 0.3)' },
+        dotStyle: { background: '#d97706', boxShadow: '0 0 6px rgba(245, 158, 11, 0.45)' },
+      };
+    }
+    if (norm === 'belum_berlaku') {
+      return {
+        label: 'Belum Berlaku',
+        pillStyle: { color: '#2563eb', background: 'rgba(59, 130, 246, 0.12)', borderColor: 'rgba(59, 130, 246, 0.3)' },
+        dotStyle: { background: '#2563eb', boxShadow: '0 0 6px rgba(59, 130, 246, 0.45)' },
+      };
+    }
+    return { label: 'Berlaku', pillStyle: undefined, dotStyle: undefined };
+  };
+
+  const statusInfo = getStatusDisplay(regulation.legal_status);
+
   const drawerContent = (
     <div className="verbatim-drawer-overlay" onClick={onClose} role="dialog" aria-modal="true">
       <div className="verbatim-drawer-panel" onClick={(e) => e.stopPropagation()}>
@@ -90,9 +125,9 @@ export default function VerbatimLawDrawer({
           </div>
 
           <div className="verbatim-header-right">
-            <span className="verbatim-status-pill">
-              <span className="verbatim-status-dot" />
-              Berlaku
+            <span className="verbatim-status-pill" style={statusInfo.pillStyle}>
+              <span className="verbatim-status-dot" style={statusInfo.dotStyle} />
+              {statusInfo.label}
             </span>
             <button
               type="button"

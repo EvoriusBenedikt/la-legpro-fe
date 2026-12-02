@@ -18,11 +18,8 @@ services:
         VITE_API_URL: ${FE_API_URL:-}
     container_name: legpro-frontend
     restart: always
-    extra_hosts:
-      # nginx's /api/ proxy targets host.docker.internal:8080 (the backend's
-      # published port). Docker Desktop resolves that name natively; Linux
-      # hosts need the host-gateway mapping, and it is harmless on Desktop.
-      - "host.docker.internal:host-gateway"
+    networks:
+      - legpro-net
     ports:
       # nginx inside the container listens on 80 (see Dockerfile EXPOSE / nginx.conf).
       # Map the host port to 80 — NEVER to 5173; that was the old Vite dev-server
@@ -31,3 +28,8 @@ services:
       - "${FE_PORT:-80}:80"
     # NOTE: no bind-mounts, no CHOKIDAR/HMR vars — this serves the production
     # build via nginx. For local dev with HMR, run `npm run dev` directly instead.
+
+networks:
+  legpro-net:
+    external: true
+    name: legpro-net
