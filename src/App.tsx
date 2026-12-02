@@ -48,6 +48,7 @@ const PenggunaNotebook = React.lazy(() => import('./components/PenggunaNotebook'
    double-clicking the uploaded document on the notebook page. */
 const PenggunaWorkspace = React.lazy(() => import('./components/PenggunaWorkspace'));
 const PenggunaOpinion = React.lazy(() => import('./components/PenggunaOpinion'));
+const PenggunaShell = React.lazy(() => import('./components/PenggunaShell'));
 function ShellTourRegistrar({ openSidebar }: { openSidebar: () => void }) {
   const { registerShellControls } = useTour();
   useEffect(() => {
@@ -117,7 +118,7 @@ function App() {
      defaults, including the classic /contracts and /opinion routes below. */
   const isPengguna = role === 'pengguna';
 
-  if (isAuthenticated && isPengguna && (location.pathname === '/home' || location.pathname === '/contracts' || location.pathname === '/opinion' || location.pathname === '/account' || location.pathname.startsWith('/contracts/'))) {
+  if (isAuthenticated && isPengguna && (location.pathname === '/home' || location.pathname === '/contracts' || location.pathname === '/opinion' || location.pathname === '/sop-studio' || location.pathname === '/policy-analysis' || location.pathname === '/account' || location.pathname.startsWith('/contracts/'))) {
     return (
       <JobStatusProvider userId={user!.id}>
         <UploadProvider>
@@ -129,6 +130,20 @@ function App() {
                   {location.pathname === '/home' && <PenggunaHome />}
                   {location.pathname === '/contracts' && <PenggunaContracts />}
                   {location.pathname === '/opinion' && <PenggunaOpinion />}
+                  {location.pathname === '/sop-studio' && (
+                    <PenggunaShell crumbs={[{ label: t.navHome, to: '/home' }, { label: t.navSopStudio }]} footer={false}>
+                      <div style={{ padding: '20px 24px', maxWidth: 1360, margin: '0 auto', width: '100%' }}>
+                        <SopStudio />
+                      </div>
+                    </PenggunaShell>
+                  )}
+                  {location.pathname === '/policy-analysis' && (
+                    <PenggunaShell crumbs={[{ label: t.navHome, to: '/home' }, { label: t.navPolicyAnalysis }]} footer={false}>
+                      <div style={{ padding: '20px 24px', maxWidth: 1360, margin: '0 auto', width: '100%' }}>
+                        <PolicyAnalysis />
+                      </div>
+                    </PenggunaShell>
+                  )}
                   {location.pathname === '/account' && <Account />}
                   {location.pathname.startsWith('/contracts/') && (/\/workspace$/.test(location.pathname) ? <PenggunaWorkspace /> : <PenggunaNotebook />)}
                 </RouteErrorBoundary>

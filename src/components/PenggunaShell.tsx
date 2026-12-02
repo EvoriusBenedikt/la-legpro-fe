@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, Moon, Search, Sun, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileCheck2, GitCompare, Moon, Search, Sun, X } from 'lucide-react';
 import NotificationDock from './NotificationDock';
 import SettingsDialog from './SettingsDialog';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -197,6 +197,22 @@ export default function PenggunaShell({ children, search, crumbs, footer = true 
               )}
             </div>
           )}
+          <Link
+            className="group ph-icon-btn"
+            to="/sop-studio"
+            aria-label={t.navSopStudio}
+            title={t.navSopStudio}
+          >
+            <FileCheck2 size={17} aria-hidden="true" />
+          </Link>
+          <Link
+            className="group ph-icon-btn"
+            to="/policy-analysis"
+            aria-label={t.navPolicyAnalysis}
+            title={t.navPolicyAnalysis}
+          >
+            <GitCompare size={17} aria-hidden="true" />
+          </Link>
           <button
             type="button"
             className="group ph-icon-btn"
